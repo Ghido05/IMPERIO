@@ -22,7 +22,15 @@ export default function VideoBoard({ interactive = true, isPresenter }: VideoBoa
   const data = useGameData<VideoData>();
   const slideId = data?.slideId || 'video_slide';
   const rawSrc = data?.src || data?.videoUrl || '';
-  const videoSrc = rawSrc ? assetUrl(rawSrc) : '';
+  const [idbTick, setIdbTick] = useState(0);
+
+  useEffect(() => {
+    const onIdbLoaded = () => setIdbTick((t) => t + 1);
+    window.addEventListener('idb-file-loaded', onIdbLoaded);
+    return () => window.removeEventListener('idb-file-loaded', onIdbLoaded);
+  }, []);
+
+  const videoSrc = useMemo(() => (rawSrc ? assetUrl(rawSrc) : ''), [rawSrc, idbTick]);
   const titolo = data?.titolo || 'Video';
   const sottotitolo = data?.sottotitolo || 'Riproduzione Video';
 
@@ -57,7 +65,7 @@ export default function VideoBoard({ interactive = true, isPresenter }: VideoBoa
     if (videoRef.current) {
       videoRef.current.muted = isMuted;
     }
-  }, [isMuted]);
+  }, [isMuted, videoSrc]);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [showControls, setShowControls] = useState(true);
@@ -158,6 +166,7 @@ export default function VideoBoard({ interactive = true, isPresenter }: VideoBoa
       {videoSrc ? (
         <>
           <video
+            key={videoSrc}
             ref={videoRef}
             src={videoSrc}
             playsInline

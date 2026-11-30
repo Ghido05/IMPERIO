@@ -1,6 +1,13 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('electron', {
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return file && typeof file.path === 'string' ? file.path : '';
+    }
+  },
   saveFile: (data) => ipcRenderer.invoke('dialog:saveFile', data),
   openFile: () => ipcRenderer.invoke('dialog:openFile'),
   readSetupFile: () => ipcRenderer.invoke('read-setup-file'),

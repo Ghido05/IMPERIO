@@ -413,7 +413,7 @@ export function normalizeBox0(raw: any, def: Box0Setup): Box0Setup {
     introduzioneNadia: {
       titolo: raw.introduzioneNadia?.titolo || def.introduzioneNadia?.titolo || 'MILLE E UNA NADIA',
       sottotitolo: raw.introduzioneNadia?.sottotitolo || def.introduzioneNadia?.sottotitolo || 'Il Jolly del Sultano — Regole e Meccanica',
-      video: raw.introduzioneNadia?.video || def.introduzioneNadia?.video || '',
+      video: raw.introduzioneNadia?.video !== undefined ? raw.introduzioneNadia.video : (def.introduzioneNadia?.video || ''),
       sfondo: raw.introduzioneNadia?.sfondo || def.introduzioneNadia?.sfondo || '',
       audioStacchetto: raw.introduzioneNadia?.audioStacchetto || def.introduzioneNadia?.audioStacchetto || '/Audio/strumenti/0_MilleeunaNadia_versionelunga.mp3',
       audioSpiegazione: raw.introduzioneNadia?.audioSpiegazione || def.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3',
@@ -983,6 +983,7 @@ function GridStepPreview({
 export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   const [state, setState] = useState<QuizSetupState>(getDefaultSetupState());
   const [missingFiles, setMissingFiles] = useState<Set<string>>(new Set());
+  const pendingAutoSaveRef = React.useRef<string | null>(null);
 
   useEffect(() => {
     async function checkMissingFiles() {
@@ -1046,9 +1047,11 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       
       let label = '📁 File';
       const lowerName = name.toLowerCase();
-      if (lowerName.endsWith('.mp3') || lowerName.endsWith('.wav') || lowerName.endsWith('.ogg')) {
+      if (lowerName.endsWith('.mp4') || lowerName.endsWith('.webm') || lowerName.endsWith('.mov') || lowerName.endsWith('.mkv') || lowerName.endsWith('.m4v')) {
+        label = '🎬 Video';
+      } else if (lowerName.endsWith('.mp3') || lowerName.endsWith('.wav') || lowerName.endsWith('.ogg') || lowerName.endsWith('.m4a')) {
         label = '🎵 Audio';
-      } else if (lowerName.endsWith('.png') || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerName.endsWith('.gif') || lowerName.endsWith('.svg')) {
+      } else if (lowerName.endsWith('.png') || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerName.endsWith('.gif') || lowerName.endsWith('.svg') || lowerName.endsWith('.webp')) {
         label = '🖼️ Immagine';
       }
       
@@ -1084,17 +1087,20 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       return { label, size: sizeStr, name };
     }
     
-    // Se è un percorso relativo (es. /Audio/... o /Icone/...)
+    // Se è un percorso relativo (es. /Audio/..., /Video/... o /Icone/...)
+    const withoutQuery = trimmed.split('?')[0];
     let label = '📁 File';
-    const lowerVal = trimmed.toLowerCase();
-    if (lowerVal.includes('audio') || lowerVal.endsWith('.mp3') || lowerVal.endsWith('.wav')) {
+    const lowerVal = withoutQuery.toLowerCase();
+    if (lowerVal.includes('/video/') || lowerVal.endsWith('.mp4') || lowerVal.endsWith('.webm') || lowerVal.endsWith('.mov') || lowerVal.endsWith('.mkv') || lowerVal.endsWith('.m4v')) {
+      label = '🎬 Video';
+    } else if (lowerVal.includes('audio') || lowerVal.endsWith('.mp3') || lowerVal.endsWith('.wav') || lowerVal.endsWith('.m4a') || lowerVal.endsWith('.ogg')) {
       label = '🎵 Audio';
-    } else if (lowerVal.includes('icone') || lowerVal.includes('sfondo') || lowerVal.endsWith('.png') || lowerVal.endsWith('.jpg') || lowerVal.endsWith('.jpeg') || lowerVal.endsWith('.svg')) {
+    } else if (lowerVal.includes('icone') || lowerVal.includes('sfondo') || lowerVal.endsWith('.png') || lowerVal.endsWith('.jpg') || lowerVal.endsWith('.jpeg') || lowerVal.endsWith('.svg') || lowerVal.endsWith('.webp')) {
       label = '🖼️ Immagine';
     }
     
-    const parts = trimmed.split('/');
-    const name = parts[parts.length - 1] || trimmed;
+    const parts = withoutQuery.split('/');
+    const name = parts[parts.length - 1] || withoutQuery;
     
     return { label, size: 'Sistema', name };
   };
@@ -1834,73 +1840,100 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     openPrintFallbackWindow(htmlDoc, 1220, 860, false);
   };
 
-  // Helper for reading uploaded files and storing them to IndexedDB
-  const handleFileUpload = (
+  // Salvataggio automatico dopo ogni upload di file (video, audio o immagine)
+  useEffect(() => {
+    if (pendingAutoSaveRef.current) {
+      const msg = pendingAutoSaveRef.current;
+      pendingAutoSaveRef.current = null;
+      void persistSetupState(state, msg);
+    }
+  }, [state]);
+
+  // Helper per caricare file (video, audio, immagini):
+  // - In Electron copia il file direttamente su disco tramite path nativo (zero Base64, supporta video da centinaia di MB)
+  // - Fallback browser / app pacchettizzata: salva direttamente il Blob nativo in IndexedDB senza conversione Base64
+  const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     onLoad: (resultKey: string) => void
   ) => {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
+    // Reset immediato dell'input per permettere di riselezionare anche un file con lo stesso percorso/nome
+    input.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      if (event.target?.result) {
-        const base64 = event.target.result as string;
-        // 1. Se siamo in Electron, salviamo DIRETTAMENTE il file fisico nella cartella public/
-        // per avere percorsi puliti (/Audio/..., /Icone/...) compatibili su qualsiasi PC senza idb://
-        const isElectron = (window as any).electron !== undefined;
-        if (isElectron && (window as any).electron?.saveAssetFile) {
-          try {
-            const res = await (window as any).electron.saveAssetFile({
-              fileName: file.name,
-              base64
-            });
-            if (res?.success && res?.publicUrl) {
-              console.log(`[Setup] File salvato fisicamente in public: ${res.publicUrl}`);
-              onLoad(res.publicUrl);
-              showToast(`✅ File salvato in cartella pubblica: ${file.name}`);
-              return;
-            }
-          } catch (electronErr) {
-            console.warn('[Setup] Fallback su IndexedDB:', electronErr);
-          }
-        }
 
-        const id = 'file_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
-        
+    showToast(`⏳ Caricamento in corso: ${file.name}...`);
+
+    const electronApi = (window as any).electron;
+    const isElectron = electronApi !== undefined;
+
+    // 1. In Electron: copia diretta su disco in Quiz/public/ senza passare Base64 via IPC
+    if (isElectron && electronApi?.saveAssetFile) {
+      let sourcePath = '';
+      try {
+        if (typeof electronApi.getPathForFile === 'function') {
+          sourcePath = electronApi.getPathForFile(file) || '';
+        } else if (typeof (file as any).path === 'string') {
+          sourcePath = (file as any).path;
+        }
+      } catch {
+        sourcePath = typeof (file as any).path === 'string' ? (file as any).path : '';
+      }
+
+      if (sourcePath) {
         try {
-          const { setLargeFile } = await import('../lib/idbStore');
-          await setLargeFile(id, base64);
-          
-          const { dataURItoBlob } = await import('../lib/idbStore');
-          const blob = dataURItoBlob(base64);
-          const blobUrl = URL.createObjectURL(blob);
-          const { idbBlobUrlCache, idbNameCache } = await import('../lib/assetUrl');
-          
-          const resultKey = `idb://${id}?name=${encodeURIComponent(file.name)}`;
-          
-          // Memorizza sia la chiave completa sia quella pulita per compatibilità
-          idbBlobUrlCache.set(resultKey, blobUrl);
-          idbNameCache.set(resultKey, file.name);
-          idbBlobUrlCache.set(`idb://${id}`, blobUrl);
-          idbNameCache.set(`idb://${id}`, file.name);
-          
-          const first100 = base64.substring(0, 100);
-          localStorage.setItem('filename_' + first100, file.name);
-          
-          if (isElectron) {
-            (window as any).electron.broadcastState({
-              newIndexedDBFile: { id, fileName: file.name, base64 }
-            });
+          const res = await electronApi.saveAssetFile({
+            fileName: file.name,
+            sourcePath,
+          });
+          if (res?.success && res?.publicUrl) {
+            console.log(`[Setup] File copiato fisicamente in public: ${res.publicUrl}`);
+            pendingAutoSaveRef.current = `✅ File salvato e configurazione aggiornata: ${file.name}`;
+            onLoad(res.publicUrl);
+            return;
           }
-          
-          onLoad(resultKey);
-        } catch (err) {
-          console.error("Errore nel salvataggio del file su IndexedDB:", err);
-          showToast("❌ Errore durante il caricamento del file");
+          console.warn('[Setup] saveAssetFile non riuscito, fallback su IndexedDB:', res?.error);
+        } catch (electronErr) {
+          console.warn('[Setup] Fallback su IndexedDB:', electronErr);
         }
       }
-    };
-    reader.readAsDataURL(file);
+    }
+
+    // 2. Fallback (browser o build pacchettizzata read-only): salva Blob nativo direttamente in IndexedDB
+    const id = 'file_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
+    try {
+      const { setLargeFile } = await import('../lib/idbStore');
+      await setLargeFile(id, file);
+
+      const blobUrl = URL.createObjectURL(file);
+      const { idbBlobUrlCache, idbNameCache } = await import('../lib/assetUrl');
+
+      const resultKey = `idb://${id}?name=${encodeURIComponent(file.name)}`;
+
+      // Memorizza sia la chiave completa sia quella pulita per compatibilità
+      idbBlobUrlCache.set(resultKey, blobUrl);
+      idbNameCache.set(resultKey, file.name);
+      idbBlobUrlCache.set(`idb://${id}`, blobUrl);
+      idbNameCache.set(`idb://${id}`, file.name);
+
+      try {
+        localStorage.setItem('filename_idb_' + id, file.name);
+      } catch { /* ignore */ }
+
+      if (isElectron && electronApi?.broadcastState) {
+        // Notifica le altre finestre senza inviare enormi stringhe Base64 via IPC:
+        // leggeranno direttamente il Blob dallo stesso IndexedDB condiviso.
+        electronApi.broadcastState({
+          newIndexedDBFile: { id, fileName: file.name },
+        });
+      }
+
+      pendingAutoSaveRef.current = `✅ File salvato localmente e configurazione aggiornata: ${file.name}`;
+      onLoad(resultKey);
+    } catch (err) {
+      console.error('Errore nel salvataggio del file su IndexedDB:', err);
+      showToast(`❌ Errore durante il caricamento di ${file.name}`);
+    }
   };
 
   // Mille e una Nadia getters & setters
@@ -2304,7 +2337,10 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
           {onStartQuiz && (
             <button
               type="button"
-              onClick={onStartQuiz}
+              onClick={async () => {
+                await persistSetupState(state, '✅ Configurazioni salvate!');
+                onStartQuiz();
+              }}
               className="px-4 py-2 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all"
             >
               ▶ Vai al Quiz / Relatore

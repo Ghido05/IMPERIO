@@ -145,12 +145,12 @@ function App() {
           const { getLargeFile, dataURItoBlob } = await import('./lib/idbStore');
           const { idbBlobUrlCache, idbNameCache } = await import('./lib/assetUrl');
           
-          let val = base64;
+          let val: string | Blob = base64;
           if (!val) {
             val = await getLargeFile(id);
           }
-          if (val && val.startsWith('data:')) {
-            const blob = dataURItoBlob(val);
+          if (val instanceof Blob || (typeof val === 'string' && val.startsWith('data:'))) {
+            const blob = val instanceof Blob ? val : dataURItoBlob(val);
             const blobUrl = URL.createObjectURL(blob);
             idbBlobUrlCache.set(`idb://${id}`, blobUrl);
             idbNameCache.set(`idb://${id}`, fileName || 'File locale');

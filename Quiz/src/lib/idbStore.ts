@@ -31,7 +31,7 @@ export function initDB(): Promise<IDBDatabase> {
   });
 }
 
-export async function setLargeFile(key: string, data: string): Promise<void> {
+export async function setLargeFile(key: string, data: string | Blob): Promise<void> {
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
@@ -43,14 +43,14 @@ export async function setLargeFile(key: string, data: string): Promise<void> {
   });
 }
 
-export async function getLargeFile(key: string): Promise<string> {
+export async function getLargeFile(key: string): Promise<string | Blob> {
   const db = await initDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readonly');
     const store = transaction.objectStore(STORE_NAME);
     const request = store.get(key);
 
-    request.onsuccess = () => resolve((request.result as string) || '');
+    request.onsuccess = () => resolve((request.result as string | Blob) || '');
     request.onerror = () => reject(request.error);
   });
 }

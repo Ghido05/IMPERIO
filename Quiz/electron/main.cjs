@@ -263,13 +263,24 @@ ipcMain.handle('write-setup-file', async (event, data) => {
   return { success };
 });
 
-ipcMain.handle('save-asset-file', async (_event, { fileName, base64, category }) => {
+ipcMain.handle('save-asset-file', async (_event, { fileName, base64, sourcePath, category }) => {
   try {
     const publicDir = path.join(__dirname, '../public');
+    if (!fs.existsSync(publicDir)) {
+      return { success: false, error: 'Cartella public non disponibile (build pacchettizzata)' };
+    }
+
     let targetSubdir = '';
     const lowerName = fileName.toLowerCase();
-    
-    if (category === 'video' || lowerName.endsWith('.mp4') || lowerName.endsWith('.webm') || lowerName.endsWith('.mov') || lowerName.endsWith('.mkv')) {
+    const isVideo =
+      category === 'video' ||
+      lowerName.endsWith('.mp4') ||
+      lowerName.endsWith('.webm') ||
+      lowerName.endsWith('.mov') ||
+      lowerName.endsWith('.mkv') ||
+      lowerName.endsWith('.m4v');
+
+    if (isVideo) {
       targetSubdir = 'Video';
     } else if (category === 'audio_strumenti' || lowerName.includes('strument')) {
       targetSubdir = 'Audio/strumenti';
@@ -277,9 +288,21 @@ ipcMain.handle('save-asset-file', async (_event, { fileName, base64, category })
       targetSubdir = 'Audio/soluzioni a conferma';
     } else if (category === 'audio_stacchetto' || lowerName.includes('stacchett')) {
       targetSubdir = 'Audio/stacchetto';
-    } else if (lowerName.endsWith('.mp3') || lowerName.endsWith('.wav') || lowerName.endsWith('.ogg')) {
+    } else if (
+      lowerName.endsWith('.mp3') ||
+      lowerName.endsWith('.wav') ||
+      lowerName.endsWith('.ogg') ||
+      lowerName.endsWith('.m4a')
+    ) {
       targetSubdir = 'Audio/strumenti';
-    } else if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerName.endsWith('.png') || lowerName.endsWith('.webp')) {
+    } else if (
+      lowerName.endsWith('.jpg') ||
+      lowerName.endsWith('.jpeg') ||
+      lowerName.endsWith('.png') ||
+      lowerName.endsWith('.webp') ||
+      lowerName.endsWith('.gif') ||
+      lowerName.endsWith('.svg')
+    ) {
       targetSubdir = 'Icone/nessuno_img';
     } else {
       targetSubdir = 'Icone';
@@ -292,11 +315,25 @@ ipcMain.handle('save-asset-file', async (_event, { fileName, base64, category })
 
     const cleanFileName = path.basename(fileName);
     const targetFilePath = path.join(fullTargetDir, cleanFileName);
+    const alreadyExisted = fs.existsSync(targetFilePath);
 
-    const base64Data = base64.replace(/^data:[^;]+;base64,/, '');
-    fs.writeFileSync(targetFilePath, Buffer.from(base64Data, 'base64'));
+    if (sourcePath && typeof sourcePath === 'string' && fs.existsSync(sourcePath)) {
+      const resolvedSrc = path.resolve(sourcePath);
+      const resolvedDst = path.resolve(targetFilePath);
+      if (resolvedSrc !== resolvedDst) {
+        await fs.promises.copyFile(resolvedSrc, resolvedDst);
+      }
+    } else if (base64 && typeof base64 === 'string') {
+      const base64Data = base64.replace(/^data:[^;]+;base64,/, '');
+      await fs.promises.writeFile(targetFilePath, Buffer.from(base64Data, 'base64'));
+    } else {
+      return { success: false, error: 'Nessun file sorgente o contenuto fornito' };
+    }
 
-    const publicUrl = `/${targetSubdir}/${cleanFileName}`;
+    // Aggiungi cache-buster quando si sostituisce un file esistente o un video,
+    // così <video> e la finestra pubblica ricaricano immediatamente il nuovo contenuto.
+    const cacheSuffix = isVideo || alreadyExisted ? `?v=${Date.now()}` : '';
+    const publicUrl = `/${targetSubdir}/${cleanFileName}${cacheSuffix}`;
     console.log(`[AssetSaver] File salvato in cartella pubblica: ${targetFilePath} -> ${publicUrl}`);
     return { success: true, publicUrl };
   } catch (err) {

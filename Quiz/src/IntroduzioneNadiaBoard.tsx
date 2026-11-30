@@ -44,6 +44,15 @@ export default function IntroduzioneNadiaBoard({
   const slideId = data?.slideId || 'box0_nadia';
   const videoSrc = data?.video || data?.videoUrl || data?.src || '';
   const hasVideo = Boolean(videoSrc && videoSrc.trim() !== '');
+  const [idbTick, setIdbTick] = useState(0);
+
+  useEffect(() => {
+    const onIdbLoaded = () => setIdbTick((t) => t + 1);
+    window.addEventListener('idb-file-loaded', onIdbLoaded);
+    return () => window.removeEventListener('idb-file-loaded', onIdbLoaded);
+  }, []);
+
+  const resolvedVideoSrc = useMemo(() => (hasVideo ? assetUrl(videoSrc) : ''), [hasVideo, videoSrc, idbTick]);
 
   // Gestione Video sincronizzata tra Relatore e Schermo Pubblico (se configurato)
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -61,7 +70,7 @@ export default function IntroduzioneNadiaBoard({
     if (videoRef.current) {
       videoRef.current.muted = !isPresenterMode;
     }
-  }, [isPresenterMode]);
+  }, [isPresenterMode, resolvedVideoSrc]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -213,8 +222,9 @@ export default function IntroduzioneNadiaBoard({
     return (
       <div className="relative w-[1920px] h-[1080px] bg-black text-white select-none overflow-hidden flex flex-col items-center justify-center font-sans">
         <video
+          key={resolvedVideoSrc}
           ref={videoRef}
-          src={assetUrl(videoSrc)}
+          src={resolvedVideoSrc}
           className="w-full h-full object-contain"
           playsInline
           autoPlay={false}

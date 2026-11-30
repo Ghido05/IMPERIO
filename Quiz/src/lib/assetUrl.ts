@@ -226,10 +226,28 @@ export function findKnownPublicAsset(rawNameOrPath: string | undefined | null): 
   return null;
 }
 
+function isVideoOrAudioRef(value: string): boolean {
+  const clean = value.trim().toLowerCase();
+  if (clean.startsWith('data:video/') || clean.startsWith('data:audio/')) return true;
+  if (clean.startsWith('idb://')) {
+    const m = clean.match(/[?&]name=([^&]+)/);
+    if (m) {
+      try {
+        const decoded = decodeURIComponent(m[1]).toLowerCase();
+        return /\.(mp4|webm|mov|mkv|m4v|mp3|wav|m4a|ogg)$/.test(decoded);
+      } catch {
+        return /\.(mp4|webm|mov|mkv|m4v|mp3|wav|m4a|ogg)$/.test(m[1]);
+      }
+    }
+  }
+  const withoutQuery = clean.split('?')[0];
+  return /\.(mp4|webm|mov|mkv|m4v|mp3|wav|m4a|ogg)$/.test(withoutQuery);
+}
+
 export function sanitizeSetupStateWithKnownAssets<T>(obj: T): T {
   if (!obj) return obj;
   if (typeof obj === 'string') {
-    if (obj.includes('1001Nadia') || obj.includes('sfondo_nadia_lampada') || obj.includes('lampada')) {
+    if (!isVideoOrAudioRef(obj) && (obj.includes('1001Nadia') || obj.includes('sfondo_nadia_lampada') || obj.includes('lampada'))) {
       return '/Icone/sfondi/sfondo_nadia_lampada.jpg' as unknown as T;
     }
     if (obj.includes('4_1_route66')) return '/Icone/sfondi/4_1_route66.jpg' as unknown as T;
@@ -294,7 +312,12 @@ export async function preloadAllLargeFiles(): Promise<void> {
         for (const key of keys) {
           try {
             const val = await getLargeFile(key);
-            if (val && val.startsWith('data:')) {
+            if (val instanceof Blob) {
+              const blobUrl = URL.createObjectURL(val);
+              idbBlobUrlCache.set(`idb://${key}`, blobUrl);
+              const name = localStorage.getItem('filename_idb_' + key) || 'File locale';
+              idbNameCache.set(`idb://${key}`, name);
+            } else if (val && val.startsWith('data:')) {
               const blob = dataURItoBlob(val);
               const blobUrl = URL.createObjectURL(blob);
               idbBlobUrlCache.set(`idb://${key}`, blobUrl);
@@ -325,8 +348,8 @@ export function assetUrl(path: string | undefined | null): string {
   if (!path) return '';
   let trimmed = path.trim();
 
-  // Reindirizzamento garantito per lo sfondo della lampada di Nadia
-  if (trimmed.includes('1001Nadia') || trimmed.includes('sfondo_nadia_lampada') || trimmed.includes('lampada')) {
+  // Reindirizzamento garantito per lo sfondo della lampada di Nadia (solo immagini, mai video/audio)
+  if (!isVideoOrAudioRef(trimmed) && (trimmed.includes('1001Nadia') || trimmed.includes('sfondo_nadia_lampada') || trimmed.includes('lampada'))) {
     trimmed = '/Icone/sfondi/sfondo_nadia_lampada.jpg';
   }
 
@@ -359,21 +382,25 @@ export function assetUrl(path: string | undefined | null): string {
     if (!(window as any)[`loading_${trimmed}`]) {
       (window as any)[`loading_${trimmed}`] = true;
       getLargeFile(cleanKey).then((val) => {
-        if (val && val.startsWith('data:')) {
-          const blob = dataURItoBlob(val);
+        if (val instanceof Blob || (typeof val === 'string' && val.startsWith('data:'))) {
+          const blob = val instanceof Blob ? val : dataURItoBlob(val);
           const blobUrl = URL.createObjectURL(blob);
           idbBlobUrlCache.set(trimmed, blobUrl);
+          idbBlobUrlCache.set(cleanIdbUrl, blobUrl);
           
           // Estrai il nome dal query parameter o usa localStorage come fallback
           let name = 'File locale';
           const match = trimmed.match(/[?&]name=([^&]+)/);
           if (match) {
             name = decodeURIComponent(match[1]);
-          } else {
+          } else if (typeof val === 'string') {
             const first100 = val.substring(0, 100);
             name = localStorage.getItem('filename_' + first100) || 'File locale';
+          } else {
+            name = localStorage.getItem('filename_idb_' + cleanKey) || 'File locale';
           }
           idbNameCache.set(trimmed, name);
+          idbNameCache.set(cleanIdbUrl, name);
           
           window.dispatchEvent(new CustomEvent('idb-file-loaded', { detail: { path: trimmed } }));
         }

@@ -242,6 +242,35 @@ export default function SpiegazioneFasiBoard({
   const data = useGameData<SpiegazioneData>();
   const slideId = data?.slideId || 'box0_spiegazione';
   const customSfondo = data?.sfondo || data?.sfondoSpiegazione;
+  const [idbTick, setIdbTick] = useState(0);
+
+  useEffect(() => {
+    const onIdbLoaded = () => setIdbTick((t) => t + 1);
+    window.addEventListener('idb-file-loaded', onIdbLoaded);
+    return () => window.removeEventListener('idb-file-loaded', onIdbLoaded);
+  }, []);
+
+  const customSfondoUrl = useMemo(
+    () => (customSfondo ? assetUrl(customSfondo) : ''),
+    [customSfondo, idbTick]
+  );
+
+  const isCustomSfondoVideo = useMemo(() => {
+    if (!customSfondo) return false;
+    const lower = customSfondo.trim().toLowerCase();
+    if (lower.startsWith('data:video/')) return true;
+    if (lower.startsWith('idb://')) {
+      const m = lower.match(/[?&]name=([^&]+)/);
+      if (m) {
+        try {
+          return /\.(mp4|webm|mov|mkv|m4v)$/.test(decodeURIComponent(m[1]).toLowerCase());
+        } catch {
+          return /\.(mp4|webm|mov|mkv|m4v)$/.test(m[1]);
+        }
+      }
+    }
+    return /\.(mp4|webm|mov|mkv|m4v)$/.test(lower.split('?')[0]);
+  }, [customSfondo]);
 
   // File audio pulito solo voce (spiegazione_fasi_audio.mp3)
   const audioSrc = useMemo(() => {
@@ -951,14 +980,26 @@ export default function SpiegazioneFasiBoard({
       {/* SFONDO E CORNICE OLOGRAFICA HUD                                           */}
       {/* ========================================================================= */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        {/* Sfondo personalizzato da setup (se specificato) */}
-        {customSfondo && (
+        {/* Sfondo personalizzato da setup (immagine o video, se specificato) */}
+        {customSfondoUrl && (
           <>
-            <img
-              src={assetUrl(customSfondo)}
-              alt="Sfondo Spiegazione"
-              className="absolute inset-0 w-full h-full object-cover"
-            />
+            {isCustomSfondoVideo ? (
+              <video
+                key={customSfondoUrl}
+                src={customSfondoUrl}
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            ) : (
+              <img
+                src={customSfondoUrl}
+                alt="Sfondo Spiegazione"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
             {/* Overlay scuro soffuso semitrasparente per dare profondità e massimo risalto alla grafica */}
             <div className="absolute inset-0 bg-gradient-to-b from-[#07090f]/75 via-[#07090f]/45 to-[#07090f]/80" />
           </>

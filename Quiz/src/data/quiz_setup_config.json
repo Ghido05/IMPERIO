@@ -141,12 +141,12 @@
       "notePresentatore": "Imperio VIII è composto da 3 fasi: la prima fase è chiamata “I prodromi dello scontro”, in essa troviamo due giochi che vi permetteranno di ottenere punti. La seconda fase “La corsa agli equipaggiamenti”, formata da due giochi, è possibile ottenere oltre a punti, bonus, cioè vantaggi per il gioco finale. La fase finale “Termopili: scontro finale” nella quale si decreterà la squadra vincente.\nPer non delegittimare il percorso che intraprenderemo, la squadra con più punti giocherà la manche finale con 6 prescelti, la seconda, in base al divario con la prima squadra potrà giocare con 6, 5 o 4 persone secondo i delta punti riportati (<3.000 pt: 6 omini; da 3.000 a 15.000 pt: 5 omini; >15.000 pt: 4 omini), l’ultima con solo 3."
     },
     "videoPreSigla": "/Video/LA SFIDA COMINCIA ORA!.mp4",
-    "videoSigla": "/Video/sigla_imperio.mp4",
+    "videoSigla": "/Video/sigla Imperio VIII.mp4?v=1796050934453",
     "presentazioneSquadre": {
       "titolo": "PRESENTAZIONE SQUADRE",
       "sottotitolo": "I contendenti di IMPERIO",
       "sfondo": "",
-      "musicaIngresso": "/Audio/ingresso_coppa.mp3",
+      "musicaIngresso": "/Audio/strumenti/ingresso coppa_allIWantForCristhmasIsYou.mp3",
       "notePresentatore": "Presentazione ufficiale delle tre squadre e ingresso solenne della Coppa."
     },
     "provaPulsantiera": {
@@ -1372,8 +1372,8 @@
           64
         ],
         "indizio": "TERRITORIO DI MORIA, 2000 a. C. CIRCA",
-        "bonus": "scudo",
-        "punti": 5000,
+        "bonus": "",
+        "punti": 0,
         "notePresentatore": "[B=1], [C=4], [F=1], [G=2], [L=3], [M=2], [N=5], [P=2], [R=4], [S=2], [T=2]"
       }
     ],
@@ -1464,7 +1464,7 @@
       {
         "numero": 13,
         "tempo": "presente",
-        "testo": "",
+        "testo": "Domanda ritiro Marc Marquez",
         "risposta": ""
       },
       {

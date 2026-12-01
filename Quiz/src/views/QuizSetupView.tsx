@@ -1418,113 +1418,167 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
 
     let sectionsHtml = '';
 
-    // ── MILLE E UNA NADIA ────────────────────────────────────────────────────
-    if (state.nadia?.domande && state.nadia.domande.length > 0) {
-      const validNadia = state.nadia.domande.filter(d => d.domanda || d.rispostaCorretta);
-      if (validNadia.length > 0) {
-        sectionsHtml += `<section class="game-section">
-          <h2>✨ MILLE E UNA NADIA — Evento Speciale</h2>`;
-        validNadia.forEach((nd, idx) => {
-          const orderedOpts = getNadiaOrderedOptions(nd);
-          const correctLetter = getNadiaCorrectLetter(getNadiaQuestionOrder(nd));
-          sectionsHtml += `<div class="slide-block">
-            <div class="slide-num">Domanda Nadia #${idx + 1} — Attiva in: BOX ${nd.targetBox} Domanda #${nd.targetQuestion} — Lettera Esatta: <strong>${correctLetter}</strong></div>
-            <table>
-              <tr><th>Domanda</th><td><strong>${escapeHtml(nd.domanda) || '—'}</strong></td></tr>
-              ${orderedOpts
-                .map((opt) =>
-                  opt.isCorrect
-                    ? `<tr style="background:#e8f5e9"><th>Opzione ${opt.letter} (ESATTA)</th><td style="color:#2e7d32;font-weight:bold">✓ ${opt.letter} — ${escapeHtml(opt.text) || '—'}</td></tr>`
-                    : `<tr><th>Opzione ${opt.letter}</th><td>${opt.letter} — ${escapeHtml(opt.text) || '—'}</td></tr>`
-                )
-                .join('')}
-            </table>
-          </div>`;
-        });
-        sectionsHtml += `</section>`;
-      }
-    }
+    // ── MILLE E UNA NADIA (helper per inserimento nel punto esatto del quiz) ──
+    const validNadia = [...(state.nadia?.domande || [])]
+      .filter((d) => d.domanda || d.rispostaCorretta)
+      .sort(
+        (a, b) =>
+          (Number(a.targetBox) * 1000 + Number(a.targetQuestion)) -
+          (Number(b.targetBox) * 1000 + Number(b.targetQuestion))
+      )
+      .map((nd, idx) => ({ nd, nadiaNum: idx + 1 }));
+
+    const placedNadiaIndices = new Set<number>();
+
+    const formatNadiaSlotLabel = (box: number, question: number): string => {
+      if (box === 3) return `BOX 3 — Manche #${question}`;
+      if (box === 4) return `BOX 4 — Frase #${question}`;
+      if (box === 5) return `BOX 5 — Finale a Squadre`;
+      return `BOX ${box} — Domanda #${question}`;
+    };
+
+    const renderNadiaCard = (nd: NadiaQuestionItem, nadiaNum: number): string => {
+      const orderedOpts = getNadiaOrderedOptions(nd);
+      const correctLetter = getNadiaCorrectLetter(getNadiaQuestionOrder(nd));
+      return `<div class="slide-block nadia-block">
+        <div class="slide-num nadia-num">✨ MILLE E UNA NADIA #${nadiaNum} — ${formatNadiaSlotLabel(Number(nd.targetBox), Number(nd.targetQuestion))} — Lettera Esatta: <strong>${correctLetter}</strong></div>
+        <table>
+          <tr><th>Domanda</th><td><strong>${escapeHtml(nd.domanda) || '—'}</strong></td></tr>
+          ${orderedOpts
+            .map((opt) =>
+              opt.isCorrect
+                ? `<tr class="nadia-correct"><th>Opzione ${opt.letter} (ESATTA)</th><td class="nadia-correct-val">✓ ${opt.letter} — ${escapeHtml(opt.text) || '—'}</td></tr>`
+                : `<tr><th>Opzione ${opt.letter}</th><td>${opt.letter} — ${escapeHtml(opt.text) || '—'}</td></tr>`
+            )
+            .join('')}
+        </table>
+      </div>`;
+    };
+
+    const renderNadiaForSlot = (box: number, question: number): string => {
+      let html = '';
+      validNadia.forEach((entry, idx) => {
+        if (
+          !placedNadiaIndices.has(idx) &&
+          Number(entry.nd.targetBox) === box &&
+          Number(entry.nd.targetQuestion) === question
+        ) {
+          placedNadiaIndices.add(idx);
+          html += renderNadiaCard(entry.nd, entry.nadiaNum);
+        }
+      });
+      return html;
+    };
+
+    const renderRemainingNadiaForBox = (box: number): string => {
+      let html = '';
+      validNadia.forEach((entry, idx) => {
+        if (!placedNadiaIndices.has(idx) && Number(entry.nd.targetBox) === box) {
+          placedNadiaIndices.add(idx);
+          html += renderNadiaCard(entry.nd, entry.nadiaNum);
+        }
+      });
+      return html;
+    };
 
     // ── GIOCO 1 ──────────────────────────────────────────────────────────────
     sectionsHtml += `<section class="game-section">
       <h2>🎵 GIOCO 1 — Il mio nome è nessuno</h2>`;
-    for (let i = 1; i <= 10; i++) {
+    const g1ReportKeys = Array.from(
+      new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...Object.keys(state.gioco1?.questions || {}).map(Number)])
+    )
+      .filter((n) => !Number.isNaN(n) && n >= 1)
+      .sort((a, b) => a - b);
+    for (const i of g1ReportKeys) {
       const q = state.gioco1.questions[i];
-      if (!q) continue;
-      const tipo = q.tipo || 'canzone';
-      if (tipo === 'canzone') {
-        const c = q.canzone;
-        if (!c.titolo && !c.indizi?.some(v => v)) continue;
-        sectionsHtml += `<div class="slide-block">
-          <div class="slide-num">Domanda ${i} — Tipo: Canzone</div>
-          <table>
-            <tr><th>Titolo</th><td>${c.titolo || '—'}</td></tr>
-            <tr><th>Anno</th><td>${c.anno || '—'}</td></tr>
-            ${(c.indizi || []).map((ind, j) => `<tr><th>Indizio ${j + 1}</th><td>${ind || '—'}</td></tr>`).join('')}
-            <tr><th>Audio strumenti (5)</th><td>${(c.audioFiles || []).map((f, j) => `S${j + 1}: ${fileLabel(f)}`).join(' &nbsp;|&nbsp; ')}</td></tr>
-            <tr><th>Soluzione Audio</th><td>${fileLabel(c.soluzioneAudio)}</td></tr>
-            ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
-          </table>
-        </div>`;
-      } else {
-        const im = q.immagine;
-        if (!im.soluzione && !im.indizi?.some(v => v)) continue;
-        sectionsHtml += `<div class="slide-block">
-          <div class="slide-num">Domanda ${i} — Tipo: Immagine</div>
-          <table>
-            ${im.categoria ? `<tr><th>Categoria</th><td>${im.categoria}</td></tr>` : ''}
-            <tr><th>Soluzione</th><td>${im.soluzione || '—'}</td></tr>
-            ${(im.indizi || []).map((ind, j) => `<tr><th>Indizio ${j + 1}</th><td>${ind || '—'}</td></tr>`).join('')}
-            <tr><th>Immagine</th><td>${fileLabel(im.immagineJpg)}</td></tr>
-            <tr><th>Audio conferma</th><td>${fileLabel(im.confermaAudio)}</td></tr>
-            ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
-          </table>
-        </div>`;
+      if (q) {
+        const tipo = q.tipo || 'canzone';
+        if (tipo === 'canzone') {
+          const c = q.canzone;
+          if (c.titolo || c.indizi?.some(v => v)) {
+            sectionsHtml += `<div class="slide-block">
+              <div class="slide-num">Domanda ${i} — Tipo: Canzone</div>
+              <table>
+                <tr><th>Titolo</th><td>${c.titolo || '—'}</td></tr>
+                <tr><th>Anno</th><td>${c.anno || '—'}</td></tr>
+                ${(c.indizi || []).map((ind, j) => `<tr><th>Indizio ${j + 1}</th><td>${ind || '—'}</td></tr>`).join('')}
+                <tr><th>Audio strumenti (5)</th><td>${(c.audioFiles || []).map((f, j) => `S${j + 1}: ${fileLabel(f)}`).join(' &nbsp;|&nbsp; ')}</td></tr>
+                <tr><th>Soluzione Audio</th><td>${fileLabel(c.soluzioneAudio)}</td></tr>
+                ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
+              </table>
+            </div>`;
+          }
+        } else {
+          const im = q.immagine;
+          if (im.soluzione || im.indizi?.some(v => v)) {
+            sectionsHtml += `<div class="slide-block">
+              <div class="slide-num">Domanda ${i} — Tipo: Immagine</div>
+              <table>
+                ${im.categoria ? `<tr><th>Categoria</th><td>${im.categoria}</td></tr>` : ''}
+                <tr><th>Soluzione</th><td>${im.soluzione || '—'}</td></tr>
+                ${(im.indizi || []).map((ind, j) => `<tr><th>Indizio ${j + 1}</th><td>${ind || '—'}</td></tr>`).join('')}
+                <tr><th>Immagine</th><td>${fileLabel(im.immagineJpg)}</td></tr>
+                <tr><th>Audio conferma</th><td>${fileLabel(im.confermaAudio)}</td></tr>
+                ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
+              </table>
+            </div>`;
+          }
+        }
       }
+      sectionsHtml += renderNadiaForSlot(1, i);
     }
+    sectionsHtml += renderRemainingNadiaForBox(1);
     sectionsHtml += `</section>`;
 
     // ── GIOCO 2 ──────────────────────────────────────────────────────────────
     sectionsHtml += `<section class="game-section">
       <h2>🎼 GIOCO 2 — Classifica</h2>`;
-    const g2ReportKeys = Object.keys(state.gioco2?.questions || {}).map(Number).sort((a, b) => a - b);
+    const g2ReportKeys = Object.keys(state.gioco2?.questions || {})
+      .map(Number)
+      .filter((n) => !Number.isNaN(n) && n >= 1)
+      .sort((a, b) => a - b);
     const activeG2ReportKeys = g2ReportKeys.length > 0 ? g2ReportKeys : [1, 2, 3, 4, 5, 6];
     for (const i of activeG2ReportKeys) {
       const q = state.gioco2.questions[i];
-      if (!q) continue;
-      const tipo = q.tipo || 'canzone';
-      if (tipo === 'canzone') {
-        const c = q.canzone;
-        if (!c.titolo && !c.artista && !c.indizi?.some(v => v)) continue;
-        sectionsHtml += `<div class="slide-block">
-          <div class="slide-num">Domanda ${i} — Tipo: Classifica Musicale</div>
-          <table>
-            <tr><th>Domanda</th><td>${c.domanda || '—'}</td></tr>
-            <tr><th>Titolo</th><td>${c.titolo || '—'}</td></tr>
-            <tr><th>Artista</th><td>${c.artista || '—'}</td></tr>
-            <tr><th>Info</th><td>${c.info || '—'}</td></tr>
-            ${(c.risposte || []).map((r, j) => `<tr><th>Strumento ${j + 1}</th><td><strong>${r || '—'}</strong> — ${c.indizi?.[j] || '—'}</td></tr>`).join('')}
-            <tr><th>Soluzione Audio</th><td>${fileLabel(c.soluzioneAudio)}</td></tr>
-            ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
-          </table>
-        </div>`;
-      } else {
-        const im = q.immagine;
-        if (!im.soluzioneTesto && !im.lista10?.some(v => v)) continue;
-        sectionsHtml += `<div class="slide-block">
-          <div class="slide-num">Domanda ${i} — Tipo: Classifica Immagine</div>
-          <table>
-            <tr><th>Domanda</th><td>${im.domanda || '—'}</td></tr>
-            ${im.categoria ? `<tr><th>Categoria</th><td>${im.categoria}</td></tr>` : ''}
-            <tr><th>Soluzione</th><td>${im.soluzioneTesto || '—'}</td></tr>
-            ${(im.lista10 || []).map((r, j) => `<tr><th>Indizio ${j + 1}</th><td>${r || '—'}</td></tr>`).join('')}
-            <tr><th>Immagine</th><td>${fileLabel(im.immagineJpg)}</td></tr>
-            <tr><th>Soluzione Audio</th><td>${fileLabel(im.soluzioneAudio)}</td></tr>
-            ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
-          </table>
-        </div>`;
+      if (q) {
+        const tipo = q.tipo || 'canzone';
+        if (tipo === 'canzone') {
+          const c = q.canzone;
+          if (c.titolo || c.artista || c.indizi?.some(v => v)) {
+            sectionsHtml += `<div class="slide-block">
+              <div class="slide-num">Domanda ${i} — Tipo: Classifica Musicale</div>
+              <table>
+                <tr><th>Domanda</th><td>${c.domanda || '—'}</td></tr>
+                <tr><th>Titolo</th><td>${c.titolo || '—'}</td></tr>
+                <tr><th>Artista</th><td>${c.artista || '—'}</td></tr>
+                <tr><th>Info</th><td>${c.info || '—'}</td></tr>
+                ${(c.risposte || []).map((r, j) => `<tr><th>Strumento ${j + 1}</th><td><strong>${r || '—'}</strong> — ${c.indizi?.[j] || '—'}</td></tr>`).join('')}
+                <tr><th>Soluzione Audio</th><td>${fileLabel(c.soluzioneAudio)}</td></tr>
+                ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
+              </table>
+            </div>`;
+          }
+        } else {
+          const im = q.immagine;
+          if (im.soluzioneTesto || im.lista10?.some(v => v)) {
+            sectionsHtml += `<div class="slide-block">
+              <div class="slide-num">Domanda ${i} — Tipo: Classifica Immagine</div>
+              <table>
+                <tr><th>Domanda</th><td>${im.domanda || '—'}</td></tr>
+                ${im.categoria ? `<tr><th>Categoria</th><td>${im.categoria}</td></tr>` : ''}
+                <tr><th>Soluzione</th><td>${im.soluzioneTesto || '—'}</td></tr>
+                ${(im.lista10 || []).map((r, j) => `<tr><th>Indizio ${j + 1}</th><td>${r || '—'}</td></tr>`).join('')}
+                <tr><th>Immagine</th><td>${fileLabel(im.immagineJpg)}</td></tr>
+                <tr><th>Soluzione Audio</th><td>${fileLabel(im.soluzioneAudio)}</td></tr>
+                ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
+              </table>
+            </div>`;
+          }
+        }
       }
+      sectionsHtml += renderNadiaForSlot(2, i);
     }
+    sectionsHtml += renderRemainingNadiaForBox(2);
     sectionsHtml += `</section>`;
 
     // ── GIOCO 3 — PASSWORD SQUADRE ────────────────────────────────────────────
@@ -1532,32 +1586,36 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       <h2>🔑 GIOCO 3 — Password Squadre</h2>`;
     for (let i = 1; i <= 3; i++) {
       const q = state.gioco3?.questions?.[i];
-      if (!q) continue;
-      const hasContent = q.squadra1?.[0]?.parola || q.squadra2?.[0]?.parola || q.squadra3?.[0]?.parola || q.parolaBomba;
-      if (!hasContent) continue;
-      const squadraKeys: Array<'squadra1' | 'squadra2' | 'squadra3'> = ['squadra1', 'squadra2', 'squadra3'];
-      sectionsHtml += `<div class="slide-block">
-        <div class="slide-num">Manche ${i}</div>
-        <table>
-          <tr><th>Parola Bomba</th><td>${q.parolaBomba || '—'}</td></tr>
-          <tr><th>Parole Nulle</th><td>${(q.paroleNulle || []).join(', ') || '—'}</td></tr>
-          ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
-        </table>
-        ${squadraKeys.map((sk, si) => {
-          const words = q[sk];
-          return `<div class="sub-group">${squadreNomi[si]}
-            <table>${(words || []).map((w, wi) =>
-              `<tr><th>Parola ${wi + 1}</th><td>${w.parola || '—'}</td></tr>`
-            ).join('')}</table>
+      if (q) {
+        const hasContent = q.squadra1?.[0]?.parola || q.squadra2?.[0]?.parola || q.squadra3?.[0]?.parola || q.parolaBomba;
+        if (hasContent) {
+          const squadraKeys: Array<'squadra1' | 'squadra2' | 'squadra3'> = ['squadra1', 'squadra2', 'squadra3'];
+          sectionsHtml += `<div class="slide-block">
+            <div class="slide-num">Manche ${i}</div>
+            <table>
+              <tr><th>Parola Bomba</th><td>${q.parolaBomba || '—'}</td></tr>
+              <tr><th>Parole Nulle</th><td>${(q.paroleNulle || []).join(', ') || '—'}</td></tr>
+              ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
+            </table>
+            ${squadraKeys.map((sk, si) => {
+              const words = q[sk];
+              return `<div class="sub-group">${squadreNomi[si]}
+                <table>${(words || []).map((w, wi) =>
+                  `<tr><th>Parola ${wi + 1}</th><td>${w.parola || '—'}</td></tr>`
+                ).join('')}</table>
+              </div>`;
+            }).join('')}
+            ${(q.suggerimenti && q.suggerimenti.some(Boolean)) ? `
+              <div class="sub-group">Suggerimenti Manche (${q.suggerimenti.filter(Boolean).length} parole)
+                <p style="font-size: 11px; margin-top: 4px; line-height: 1.5; color: #333;">${q.suggerimenti.filter(Boolean).map((s, idx) => `<strong>${idx + 1}.</strong> ${s}`).join(' &nbsp;•&nbsp; ')}</p>
+              </div>
+            ` : ''}
           </div>`;
-        }).join('')}
-        ${(q.suggerimenti && q.suggerimenti.some(Boolean)) ? `
-          <div class="sub-group">Suggerimenti Manche (${q.suggerimenti.filter(Boolean).length} parole)
-            <p style="font-size: 11px; margin-top: 4px; line-height: 1.5; color: #333;">${q.suggerimenti.filter(Boolean).map((s, idx) => `<strong>${idx + 1}.</strong> ${s}`).join(' &nbsp;•&nbsp; ')}</p>
-          </div>
-        ` : ''}
-      </div>`;
+        }
+      }
+      sectionsHtml += renderNadiaForSlot(3, i);
     }
+    sectionsHtml += renderRemainingNadiaForBox(3);
     sectionsHtml += `</section>`;
 
     // ── GIOCO 4 — FRASE TEMPO ─────────────────────────────────────────────────
@@ -1567,23 +1625,35 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     if (frasi.length === 0) {
       sectionsHtml += `<p class="empty">Nessuna frase inserita.</p>`;
     } else {
-      sectionsHtml += `<table>
+      const renderFrasiTable = (rowsHtml: string) => `<table class="frasi-table">
         <thead><tr><th style="width:30px">#</th><th>Frase</th><th style="width:160px">Indizio</th><th style="width:80px">Bonus</th><th style="width:60px">Punti</th><th>Note Relatore</th></tr></thead>
-        <tbody>
-          ${frasi.map((f, i) => {
-            const item = (typeof f === 'string' ? { testo: f, indizio: '', bonus: '', punti: 1000, notePresentatore: '' } : f) as any;
-            return `<tr>
-              <td>${i + 1}</td>
-              <td class="frase-cell">${item.testo || '—'}</td>
-              <td>${item.indizio || '—'}</td>
-              <td>${item.bonus || '—'}</td>
-              <td>${item.punti ?? 1000}</td>
-              <td>${item.notePresentatore || '—'}</td>
-            </tr>`;
-          }).join('')}
-        </tbody>
+        <tbody>${rowsHtml}</tbody>
       </table>`;
+
+      let pendingRowsHtml = '';
+      frasi.forEach((f, i) => {
+        const item = (typeof f === 'string' ? { testo: f, indizio: '', bonus: '', punti: 1000, notePresentatore: '' } : f) as any;
+        pendingRowsHtml += `<tr>
+          <td>${i + 1}</td>
+          <td class="frase-cell">${item.testo || '—'}</td>
+          <td>${item.indizio || '—'}</td>
+          <td>${item.bonus || '—'}</td>
+          <td>${item.punti ?? 1000}</td>
+          <td>${item.notePresentatore || '—'}</td>
+        </tr>`;
+
+        const nadiaHtml = renderNadiaForSlot(4, i + 1);
+        if (nadiaHtml) {
+          sectionsHtml += renderFrasiTable(pendingRowsHtml);
+          pendingRowsHtml = '';
+          sectionsHtml += nadiaHtml;
+        }
+      });
+      if (pendingRowsHtml) {
+        sectionsHtml += renderFrasiTable(pendingRowsHtml);
+      }
     }
+    sectionsHtml += renderRemainingNadiaForBox(4);
     sectionsHtml += `</section>`;
 
     // ── GIOCO 5 — FINALE A SQUADRE ────────────────────────────────────────────
@@ -1625,7 +1695,19 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
         <p style="font-size:10pt;color:#333;margin-top:4px">${state.gioco5.notePresentatore}</p>
       </div>`;
     }
+    sectionsHtml += renderRemainingNadiaForBox(5);
     sectionsHtml += `</section>`;
+
+    // Fallback: eventuali domande Nadia non collegate ai Box 1-5
+    const unplacedNadiaHtml = validNadia
+      .map((entry, idx) => (!placedNadiaIndices.has(idx) ? renderNadiaCard(entry.nd, entry.nadiaNum) : ''))
+      .join('');
+    if (unplacedNadiaHtml) {
+      sectionsHtml += `<section class="game-section">
+        <h2>✨ MILLE E UNA NADIA — Altre Domande</h2>
+        ${unplacedNadiaHtml}
+      </section>`;
+    }
 
     // ── SQUADRE ───────────────────────────────────────────────────────────────
     sectionsHtml += `<section class="game-section">
@@ -1651,6 +1733,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     .game-section h2 { font-size: 12pt; font-weight: 800; color: #fff; background: #d24726; padding: 5px 10px; border-radius: 4px; margin-bottom: 4mm; }
     .slide-block { margin-bottom: 5mm; border: 1px solid #e0e0e0; border-radius: 6px; overflow: hidden; page-break-inside: avoid; }
     .slide-num { background: #f5f5f5; font-size: 9pt; font-weight: 700; padding: 4px 10px; color: #555; border-bottom: 1px solid #e0e0e0; }
+    .frasi-table { margin-bottom: 4mm; }
     table { width: 100%; border-collapse: collapse; font-size: 10pt; }
     table th { text-align: left; width: 150px; padding: 4px 10px; background: #fafafa; color: #888; font-weight: 600; font-size: 9pt; border-bottom: 1px solid #eee; }
     table td { padding: 4px 10px; color: #1a1a2e; border-bottom: 1px solid #eee; word-break: break-word; }
@@ -1659,7 +1742,17 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     .empty { color: #aaa; font-style: italic; padding: 6px 10px; font-size: 10pt; }
     thead tr th { background: #eee; color: #555; }
     tbody tr:nth-child(even) td { background: #fafafa; }
-    @media print { body { padding: 8mm 10mm; } .game-section h2 { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+    .nadia-block { border: 2px solid #d97706; background: #fffdf7; margin: 4mm 0 5mm; }
+    .nadia-num { background: #fef3c7; color: #92400e; border-bottom: 1px solid #f59e0b; }
+    .nadia-block table tr.nadia-correct th { background: #dcfce7; color: #166534; }
+    .nadia-block table tr.nadia-correct td { background: #e8f5e9; color: #2e7d32; font-weight: bold; }
+    @media print {
+      body { padding: 8mm 10mm; }
+      .game-section h2, .nadia-block, .nadia-num, .nadia-block table tr.nadia-correct th, .nadia-block table tr.nadia-correct td {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
   </style>
 </head>
 <body>
@@ -2971,7 +3064,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               </div>
               <div>
                 <h3 className="text-xl font-black text-transparent bg-clip-text bg-gradient-to-r from-indigo-200 via-purple-200 to-pink-100 tracking-wide">
-                  BOX 0 — Scenetta, Sigle, Squadre, Pulsantiera, Nadia & Spiegazione
+                  BOX 0 — Scenetta, Sigle, Squadre, Pulsantiera, Spiegazione & Nadia
                 </h3>
                 <p className="text-xs text-indigo-200/70">
                   Sequenza introduttiva a 7 passaggi sequenziali prima dell'inizio del Torneo Imperio VIII
@@ -3275,8 +3368,8 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             </div>
           </div>
 
-          {/* Griglia Passaggi 4, 5, 6 */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Griglia Passaggi 4 e 5 */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* 4. PRESENTAZIONE SQUADRE & COPPA */}
             <div className="bg-[#120f1e] p-5 rounded-xl border border-indigo-500/30 space-y-3">
               <div className="flex items-center justify-between border-b border-white/10 pb-2">
@@ -3646,247 +3739,14 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 </div>
               </div>
             </div>
-
-            {/* 6. INTRODUZIONE NADIA */}
-            <div className="bg-[#120f1e] p-5 rounded-xl border border-indigo-500/30 space-y-3">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <span>✨</span> 6. Introduzione Nadia
-                </span>
-                <span className="text-[10px] text-pink-400 font-semibold">Video opzionale / Lampada</span>
-              </div>
-              <p className="text-[10px] text-white/50">
-                Presenta Nadia e le regole del Gettone Jolly senza domande. Puoi caricare un video introduttivo o usare la schermata ambientata.
-              </p>
-
-              <div className="space-y-2">
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">Titolo:</label>
-                  <input
-                    type="text"
-                    value={state.box0?.introduzioneNadia?.titolo ?? 'MILLE E UNA NADIA'}
-                    placeholder="MILLE E UNA NADIA"
-                    onChange={(e) => setState(prev => ({
-                      ...prev,
-                      box0: {
-                        ...(prev.box0 || createDefaultBox0Setup()),
-                        introduzioneNadia: {
-                          ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
-                          titolo: e.target.value
-                        }
-                      }
-                    }))}
-                    className="w-full bg-black/40 border border-white/10 rounded px-2 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">Sottotitolo:</label>
-                  <input
-                    type="text"
-                    value={state.box0?.introduzioneNadia?.sottotitolo ?? 'Il Jolly del Sultano — Regole e Meccanica'}
-                    placeholder="Il Jolly del Sultano — Regole e Meccanica"
-                    onChange={(e) => setState(prev => ({
-                      ...prev,
-                      box0: {
-                        ...(prev.box0 || createDefaultBox0Setup()),
-                        introduzioneNadia: {
-                          ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
-                          sottotitolo: e.target.value
-                        }
-                      }
-                    }))}
-                    className="w-full bg-black/40 border border-white/10 rounded px-2 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400"
-                  />
-                </div>
-
-                {/* Video Introduzione Nadia (Opzionale) */}
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">
-                    🎬 Video Introduzione Nadia (Opzionale):
-                  </label>
-                  <div className="flex items-center gap-2 bg-[#141417] p-1.5 rounded-lg border border-white/5">
-                    {state.box0?.introduzioneNadia?.video?.startsWith('data:') || state.box0?.introduzioneNadia?.video?.startsWith('idb://') ? (
-                      <div className="flex-1 flex items-center justify-between bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white">
-                        <span className="text-emerald-400 font-medium truncate max-w-[150px]">
-                          🎬 {formatBase64Info(state.box0.introduzioneNadia.video)?.name || 'Video Caricato'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setState(prev => ({
-                            ...prev,
-                            box0: {
-                              ...(prev.box0 || createDefaultBox0Setup()),
-                              introduzioneNadia: {
-                                ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
-                                video: ''
-                              }
-                            }
-                          }))}
-                          className="text-red-400 hover:text-red-300 font-semibold cursor-pointer text-[10px] bg-transparent border-0"
-                        >
-                          Rimuovi
-                        </button>
-                      </div>
-                    ) : (
-                      <input
-                        type="text"
-                        placeholder="Lascia vuoto per schermata grafica Nadia..."
-                        value={state.box0?.introduzioneNadia?.video || ''}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setState(prev => ({
-                            ...prev,
-                            box0: {
-                              ...(prev.box0 || createDefaultBox0Setup()),
-                              introduzioneNadia: {
-                                ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
-                                video: val
-                              }
-                            }
-                          }));
-                        }}
-                        className="flex-1 bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400"
-                      />
-                    )}
-                    <label className="px-2 py-1 text-[10px] font-semibold bg-white/10 hover:bg-white/15 text-white rounded cursor-pointer shrink-0 text-center">
-                      🎬 Sfoglia
-                      <input
-                        type="file"
-                        accept="video/*"
-                        className="hidden"
-                        onChange={(e) =>
-                          handleFileUpload(e, (base64) =>
-                            setState(prev => ({
-                              ...prev,
-                              box0: {
-                                ...(prev.box0 || createDefaultBox0Setup()),
-                                introduzioneNadia: {
-                                  ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
-                                  video: base64
-                                }
-                              }
-                            }))
-                          )
-                        }
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                {/* Audio Spiegazione Nadia (Voce Narrante) */}
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">
-                    🎙️ Audio Spiegazione Nadia (Voce Narrante):
-                  </label>
-                  <div className="flex items-center gap-2 bg-[#141417] p-1.5 rounded-lg border border-white/5">
-                    {state.box0?.introduzioneNadia?.audioSpiegazione?.startsWith('data:') || state.box0?.introduzioneNadia?.audioSpiegazione?.startsWith('idb://') ? (
-                      <div className="flex-1 flex items-center justify-between bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white">
-                        <span className="text-emerald-400 font-medium truncate max-w-[150px]">
-                          🎵 {formatBase64Info(state.box0.introduzioneNadia.audioSpiegazione)?.name || 'Audio Caricato'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setState(prev => ({
-                            ...prev,
-                            box0: {
-                              ...(prev.box0 || createDefaultBox0Setup()),
-                              introduzioneNadia: {
-                                ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
-                                audioSpiegazione: '/Audio/Spiegazioni/Spiegazione_nadia.mp3'
-                              }
-                            }
-                          }))}
-                          className="text-red-400 hover:text-red-300 font-semibold cursor-pointer text-[10px] bg-transparent border-0"
-                        >
-                          Ripristina
-                        </button>
-                      </div>
-                    ) : (
-                      <input
-                        type="text"
-                        placeholder="Default: /Audio/Spiegazioni/Spiegazione_nadia.mp3..."
-                        value={state.box0?.introduzioneNadia?.audioSpiegazione ?? '/Audio/Spiegazioni/Spiegazione_nadia.mp3'}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setState(prev => ({
-                            ...prev,
-                            box0: {
-                              ...(prev.box0 || createDefaultBox0Setup()),
-                              introduzioneNadia: {
-                                ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
-                                audioSpiegazione: val
-                              }
-                            }
-                          }));
-                        }}
-                        className="flex-1 bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => togglePreviewAudio(state.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3')}
-                      className={`px-2 py-1 text-[10px] font-bold rounded cursor-pointer transition-colors shrink-0 ${
-                        previewAudioUrl === (state.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3')
-                          ? 'bg-indigo-500 text-white'
-                          : 'bg-white/10 hover:bg-white/15 text-white'
-                      }`}
-                    >
-                      {previewAudioUrl === (state.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3') ? '⏸ Ferma' : '▶ Ascolta'}
-                    </button>
-                    <label className="px-2 py-1 text-[10px] font-semibold bg-white/10 hover:bg-white/15 text-white rounded cursor-pointer shrink-0 text-center">
-                      🎵 Sfoglia
-                      <input
-                        type="file"
-                        accept="audio/*"
-                        className="hidden"
-                        onChange={(e) =>
-                          handleFileUpload(e, (base64) =>
-                            setState(prev => ({
-                              ...prev,
-                              box0: {
-                                ...(prev.box0 || createDefaultBox0Setup()),
-                                introduzioneNadia: {
-                                  ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
-                                  audioSpiegazione: base64
-                                }
-                              }
-                            }))
-                          )
-                        }
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                {/* Note Relatore */}
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">📝 Note Relatore:</label>
-                  <textarea
-                    rows={2}
-                    value={state.box0?.introduzioneNadia?.notePresentatore ?? 'Introduzione di Nadia, spiegazione del gettone e delle modalità di invocazione.'}
-                    onChange={(e) => setState(prev => ({
-                      ...prev,
-                      box0: {
-                        ...(prev.box0 || createDefaultBox0Setup()),
-                        introduzioneNadia: {
-                          ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
-                          notePresentatore: e.target.value
-                        }
-                      }
-                    }))}
-                    className="w-full bg-black/40 border border-white/10 rounded p-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400"
-                  />
-                </div>
-              </div>
-            </div>
           </div>
 
-          {/* 7. SPIEGAZIONE FASI DEL QUIZ & NOMI FASI */}
+          {/* 6. SPIEGAZIONE FASI DEL QUIZ & NOMI FASI */}
           <div className="bg-[#120f1e] p-5 rounded-xl border border-indigo-500/30 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-white/10 pb-2 gap-1">
               <div>
                 <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-2">
-                  <span>📢</span> 7. Spiegazione Fasi Quiz & Podio
+                  <span>📢</span> 6. Spiegazione Fasi Quiz & Podio
                 </span>
                 <p className="text-[10px] text-white/50 mt-0.5">
                   Presentazione animata delle 3 fasi, del montepremi e della dinamica finale con omini e delta punti.
@@ -4161,6 +4021,242 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             </div>
           </div>
         </div>
+
+          {/* 7. INTRODUZIONE NADIA */}
+          <div className="bg-[#120f1e] p-5 rounded-xl border border-indigo-500/30 space-y-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
+                <span>✨</span> 7. Introduzione Nadia
+              </span>
+              <span className="text-[10px] text-pink-400 font-semibold">Video opzionale / Lampada</span>
+            </div>
+            <p className="text-[10px] text-white/50">
+              Presenta Nadia e le regole del Gettone Jolly senza domande. Puoi caricare un video introduttivo o usare la schermata ambientata.
+            </p>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">Titolo:</label>
+                  <input
+                    type="text"
+                    value={state.box0?.introduzioneNadia?.titolo ?? 'MILLE E UNA NADIA'}
+                    placeholder="MILLE E UNA NADIA"
+                    onChange={(e) => setState(prev => ({
+                      ...prev,
+                      box0: {
+                        ...(prev.box0 || createDefaultBox0Setup()),
+                        introduzioneNadia: {
+                          ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
+                          titolo: e.target.value
+                        }
+                      }
+                    }))}
+                    className="w-full bg-black/40 border border-white/10 rounded px-2 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">Sottotitolo:</label>
+                  <input
+                    type="text"
+                    value={state.box0?.introduzioneNadia?.sottotitolo ?? 'Il Jolly del Sultano — Regole e Meccanica'}
+                    placeholder="Il Jolly del Sultano — Regole e Meccanica"
+                    onChange={(e) => setState(prev => ({
+                      ...prev,
+                      box0: {
+                        ...(prev.box0 || createDefaultBox0Setup()),
+                        introduzioneNadia: {
+                          ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
+                          sottotitolo: e.target.value
+                        }
+                      }
+                    }))}
+                    className="w-full bg-black/40 border border-white/10 rounded px-2 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400"
+                  />
+                </div>
+                {/* Note Relatore */}
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">📝 Note Relatore:</label>
+                  <textarea
+                    rows={2}
+                    value={state.box0?.introduzioneNadia?.notePresentatore ?? 'Introduzione di Nadia, spiegazione del gettone e delle modalità di invocazione.'}
+                    onChange={(e) => setState(prev => ({
+                      ...prev,
+                      box0: {
+                        ...(prev.box0 || createDefaultBox0Setup()),
+                        introduzioneNadia: {
+                          ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
+                          notePresentatore: e.target.value
+                        }
+                      }
+                    }))}
+                    className="w-full bg-black/40 border border-white/10 rounded p-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {/* Video Introduzione Nadia (Opzionale) */}
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                    🎬 Video Introduzione Nadia (Opzionale):
+                  </label>
+                  <div className="flex items-center gap-2 bg-[#141417] p-1.5 rounded-lg border border-white/5">
+                    {state.box0?.introduzioneNadia?.video?.startsWith('data:') || state.box0?.introduzioneNadia?.video?.startsWith('idb://') ? (
+                      <div className="flex-1 flex items-center justify-between bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white">
+                        <span className="text-emerald-400 font-medium truncate max-w-[150px]">
+                          🎬 {formatBase64Info(state.box0.introduzioneNadia.video)?.name || 'Video Caricato'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setState(prev => ({
+                            ...prev,
+                            box0: {
+                              ...(prev.box0 || createDefaultBox0Setup()),
+                              introduzioneNadia: {
+                                ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
+                                video: ''
+                              }
+                            }
+                          }))}
+                          className="text-red-400 hover:text-red-300 font-semibold cursor-pointer text-[10px] bg-transparent border-0"
+                        >
+                          Rimuovi
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        placeholder="Lascia vuoto per schermata grafica Nadia..."
+                        value={state.box0?.introduzioneNadia?.video || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setState(prev => ({
+                            ...prev,
+                            box0: {
+                              ...(prev.box0 || createDefaultBox0Setup()),
+                              introduzioneNadia: {
+                                ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
+                                video: val
+                              }
+                            }
+                          }));
+                        }}
+                        className="flex-1 bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400"
+                      />
+                    )}
+                    <label className="px-2 py-1 text-[10px] font-semibold bg-white/10 hover:bg-white/15 text-white rounded cursor-pointer shrink-0 text-center">
+                      🎬 Sfoglia
+                      <input
+                        type="file"
+                        accept="video/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleFileUpload(e, (base64) =>
+                            setState(prev => ({
+                              ...prev,
+                              box0: {
+                                ...(prev.box0 || createDefaultBox0Setup()),
+                                introduzioneNadia: {
+                                  ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
+                                  video: base64
+                                }
+                              }
+                            }))
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Audio Spiegazione Nadia (Voce Narrante) */}
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                    🎙️ Audio Spiegazione Nadia (Voce Narrante):
+                  </label>
+                  <div className="flex items-center gap-2 bg-[#141417] p-1.5 rounded-lg border border-white/5">
+                    {state.box0?.introduzioneNadia?.audioSpiegazione?.startsWith('data:') || state.box0?.introduzioneNadia?.audioSpiegazione?.startsWith('idb://') ? (
+                      <div className="flex-1 flex items-center justify-between bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white">
+                        <span className="text-emerald-400 font-medium truncate max-w-[150px]">
+                          🎵 {formatBase64Info(state.box0.introduzioneNadia.audioSpiegazione)?.name || 'Audio Caricato'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setState(prev => ({
+                            ...prev,
+                            box0: {
+                              ...(prev.box0 || createDefaultBox0Setup()),
+                              introduzioneNadia: {
+                                ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
+                                audioSpiegazione: '/Audio/Spiegazioni/Spiegazione_nadia.mp3'
+                              }
+                            }
+                          }))}
+                          className="text-red-400 hover:text-red-300 font-semibold cursor-pointer text-[10px] bg-transparent border-0"
+                        >
+                          Ripristina
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        placeholder="Default: /Audio/Spiegazioni/Spiegazione_nadia.mp3..."
+                        value={state.box0?.introduzioneNadia?.audioSpiegazione ?? '/Audio/Spiegazioni/Spiegazione_nadia.mp3'}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setState(prev => ({
+                            ...prev,
+                            box0: {
+                              ...(prev.box0 || createDefaultBox0Setup()),
+                              introduzioneNadia: {
+                                ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
+                                audioSpiegazione: val
+                              }
+                            }
+                          }));
+                        }}
+                        className="flex-1 bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => togglePreviewAudio(state.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3')}
+                      className={`px-2 py-1 text-[10px] font-bold rounded cursor-pointer transition-colors shrink-0 ${
+                        previewAudioUrl === (state.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3')
+                          ? 'bg-indigo-500 text-white'
+                          : 'bg-white/10 hover:bg-white/15 text-white'
+                      }`}
+                    >
+                      {previewAudioUrl === (state.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3') ? '⏸ Ferma' : '▶ Ascolta'}
+                    </button>
+                    <label className="px-2 py-1 text-[10px] font-semibold bg-white/10 hover:bg-white/15 text-white rounded cursor-pointer shrink-0 text-center">
+                      🎵 Sfoglia
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleFileUpload(e, (base64) =>
+                            setState(prev => ({
+                              ...prev,
+                              box0: {
+                                ...(prev.box0 || createDefaultBox0Setup()),
+                                introduzioneNadia: {
+                                  ...(prev.box0?.introduzioneNadia || createDefaultBox0Setup().introduzioneNadia!),
+                                  audioSpiegazione: base64
+                                }
+                              }
+                            }))
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
       </div>
 
         {/* 5 Boxes Container Grid */}

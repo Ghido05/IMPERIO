@@ -104,43 +104,43 @@ export function getSlideForBoxQuestion(
       };
     }
     if (questionNum === 6) {
+      const customSfondo = setupState.box0?.sfondoSpiegazione || setupState.box0?.videoSpiegazione || '';
       return {
-        id: 'box0_nadia',
-        type: 'introduzione_nadia',
+        id: 'box0_spiegazione',
+        type: 'spiegazione_fasi' as any,
         data: {
-          titolo: setupState.box0?.introduzioneNadia?.titolo || 'MILLE E UNA NADIA',
-          sottotitolo: setupState.box0?.introduzioneNadia?.sottotitolo || 'Il Jolly del Sultano — Regole e Meccanica',
-          video: setupState.box0?.introduzioneNadia?.video || '',
-          videoUrl: setupState.box0?.introduzioneNadia?.video || '',
-          sfondo: setupState.box0?.introduzioneNadia?.sfondo || '',
-          audioStacchetto: setupState.box0?.introduzioneNadia?.audioStacchetto || '/Audio/strumenti/0_MilleeunaNadia_versionelunga.mp3',
-          audioSpiegazione: setupState.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3',
-          slideId: 'box0_nadia',
-          notePresentatore: setupState.box0?.introduzioneNadia?.notePresentatore || 'Introduzione di Nadia, spiegazione del gettone e delle modalità di invocazione.',
+          sfondo: customSfondo,
+          sfondoSpiegazione: customSfondo,
+          src: customSfondo,
+          audioUrl: setupState.box0?.audioSpiegazione || '/Audio/spiegazione_fasi_audio.mp3',
+          titolo: 'SPIEGAZIONE FASI DEL QUIZ',
+          sottotitolo: 'Regolamento Generale del Torneo',
+          fase1Titolo: setupState.box0?.fase1Titolo,
+          fase2Titolo: setupState.box0?.fase2Titolo,
+          fase3Titolo: setupState.box0?.fase3Titolo,
+          gioco1Titolo: setupState.box0?.gioco1Titolo || setupState.gioco1?.titolo,
+          gioco2Titolo: setupState.box0?.gioco2Titolo || setupState.gioco2?.titolo,
+          gioco3Titolo: setupState.box0?.gioco3Titolo || setupState.gioco3?.titolo,
+          gioco4Titolo: setupState.box0?.gioco4Titolo || setupState.gioco4?.titolo,
+          gioco5Titolo: setupState.box0?.gioco5Titolo || setupState.gioco5?.titolo,
+          slideId: 'box0_spiegazione',
+          notePresentatore: 'Animazione esplicativa del regolamento globale e delle 3 fasi',
         },
       };
     }
-    const customSfondo = setupState.box0?.sfondoSpiegazione || setupState.box0?.videoSpiegazione || '';
     return {
-      id: 'box0_spiegazione',
-      type: 'spiegazione_fasi' as any,
+      id: 'box0_nadia',
+      type: 'introduzione_nadia',
       data: {
-        sfondo: customSfondo,
-        sfondoSpiegazione: customSfondo,
-        src: customSfondo,
-        audioUrl: setupState.box0?.audioSpiegazione || '/Audio/spiegazione_fasi_audio.mp3',
-        titolo: 'SPIEGAZIONE FASI DEL QUIZ',
-        sottotitolo: 'Regolamento Generale del Torneo',
-        fase1Titolo: setupState.box0?.fase1Titolo,
-        fase2Titolo: setupState.box0?.fase2Titolo,
-        fase3Titolo: setupState.box0?.fase3Titolo,
-        gioco1Titolo: setupState.box0?.gioco1Titolo || setupState.gioco1?.titolo,
-        gioco2Titolo: setupState.box0?.gioco2Titolo || setupState.gioco2?.titolo,
-        gioco3Titolo: setupState.box0?.gioco3Titolo || setupState.gioco3?.titolo,
-        gioco4Titolo: setupState.box0?.gioco4Titolo || setupState.gioco4?.titolo,
-        gioco5Titolo: setupState.box0?.gioco5Titolo || setupState.gioco5?.titolo,
-        slideId: 'box0_spiegazione',
-        notePresentatore: 'Animazione esplicativa del regolamento globale e delle 3 fasi',
+        titolo: setupState.box0?.introduzioneNadia?.titolo || 'MILLE E UNA NADIA',
+        sottotitolo: setupState.box0?.introduzioneNadia?.sottotitolo || 'Il Jolly del Sultano — Regole e Meccanica',
+        video: setupState.box0?.introduzioneNadia?.video || '',
+        videoUrl: setupState.box0?.introduzioneNadia?.video || '',
+        sfondo: setupState.box0?.introduzioneNadia?.sfondo || '',
+        audioStacchetto: setupState.box0?.introduzioneNadia?.audioStacchetto || '/Audio/strumenti/0_MilleeunaNadia_versionelunga.mp3',
+        audioSpiegazione: setupState.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3',
+        slideId: 'box0_nadia',
+        notePresentatore: setupState.box0?.introduzioneNadia?.notePresentatore || 'Introduzione di Nadia, spiegazione del gettone e delle modalità di invocazione.',
       },
     };
   }
@@ -1439,8 +1439,8 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                     { q: 3, label: '🎵 #3 Sigla' },
                     { q: 4, label: '👥 #4 Presentazione Squadre' },
                     { q: 5, label: '🚨 #5 Prova Pulsantiera' },
-                    { q: 6, label: '✨ #6 Introduzione Nadia' },
-                    { q: 7, label: '📢 #7 Spiegazione Fasi' },
+                    { q: 6, label: '📢 #6 Spiegazione Fasi' },
+                    { q: 7, label: '✨ #7 Introduzione Nadia' },
                   ].map((item) => (
                     <button
                       key={item.q}
@@ -1590,8 +1590,8 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                   if (activeQuestion === 3) return 'BOX 0 — 3. Video Sigla Ufficiale';
                   if (activeQuestion === 4) return 'BOX 0 — 4. Presentazione Squadre & Coppa';
                   if (activeQuestion === 5) return 'BOX 0 — 5. Prova Pulsantiera';
-                  if (activeQuestion === 6) return 'BOX 0 — 6. Introduzione Nadia';
-                  if (activeQuestion === 7) return 'BOX 0 — 7. Spiegazione Fasi Quiz';
+                  if (activeQuestion === 6) return 'BOX 0 — 6. Spiegazione Fasi Quiz';
+                  if (activeQuestion === 7) return 'BOX 0 — 7. Introduzione Nadia';
                   return `BOX 0 — Passaggio #${activeQuestion}`;
                 }
                 if (activeQuestion === 0) {

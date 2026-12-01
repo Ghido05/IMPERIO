@@ -752,15 +752,17 @@ export default function PresentazioneSquadreBoard({
                   </div>
                 </div>
 
-                {/* Pulsante per minimizzare/chiudere l'overlay della coppa per rivedere le 3 squadre */}
-                <button
-                  type="button"
-                  onClick={() => setTrophyDismissed(true)}
-                  className="mt-6 px-6 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer shadow-lg hover:scale-105 active:scale-95 backdrop-blur-md"
-                  title="Chiudi per visualizzare i cartelloni completi delle 3 squadre"
-                >
-                  Mostra Schieramento Completo ✕
-                </button>
+                {/* Pulsante per minimizzare/chiudere l'overlay della coppa per rivedere le 3 squadre (solo Relatore) */}
+                {isPresenterMode && interactive && (
+                  <button
+                    type="button"
+                    onClick={() => setTrophyDismissed(true)}
+                    className="mt-6 px-6 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer shadow-lg hover:scale-105 active:scale-95 backdrop-blur-md"
+                    title="Chiudi per visualizzare i cartelloni completi delle 3 squadre"
+                  >
+                    Mostra Schieramento Completo ✕
+                  </button>
+                )}
               </div>
             </div>
           </main>

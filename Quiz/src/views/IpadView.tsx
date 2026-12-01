@@ -639,7 +639,7 @@ function IpadContent() {
   const currentSlideId = activeSlide?.id ?? '';
 
   const getActiveNoteContext = () => {
-    // 0. Box 0: Scenetta, Sigle, Squadre, Pulsantiera, Nadia e Spiegazione Fasi
+    // 0. Box 0: Scenetta, Sigle, Squadre, Pulsantiera, Spiegazione Fasi e Nadia
     if (activeBox === 0 || currentSlideId.startsWith('box0_')) {
       let label = 'BOX 0 — Scenetta (Regole)';
       let note = setupState?.box0?.scenetta?.notePresentatore || '';
@@ -655,12 +655,12 @@ function IpadContent() {
       } else if (activeQuestion === 5 || currentSlideId === 'box0_pulsantiera') {
         label = 'BOX 0 — Prova Pulsantiera';
         note = setupState?.box0?.provaPulsantiera?.notePresentatore || 'Test dei 3 pulsanti digitali e fisici prima delle sfide';
-      } else if (activeQuestion === 6 || currentSlideId === 'box0_nadia') {
-        label = 'BOX 0 — Introduzione Nadia';
-        note = setupState?.box0?.introduzioneNadia?.notePresentatore || 'Introduzione di Nadia, spiegazione del gettone e delle modalità di invocazione';
-      } else if (activeQuestion === 7 || currentSlideId === 'box0_spiegazione') {
+      } else if (currentSlideId === 'box0_spiegazione' || (currentSlideId !== 'box0_nadia' && activeQuestion === 6)) {
         label = 'BOX 0 — Video Spiegazione Fasi';
         note = 'Spiegazione del regolamento globale, delle 3 fasi e del podio finale';
+      } else if (currentSlideId === 'box0_nadia' || (currentSlideId !== 'box0_spiegazione' && activeQuestion === 7)) {
+        label = 'BOX 0 — Introduzione Nadia';
+        note = setupState?.box0?.introduzioneNadia?.notePresentatore || 'Introduzione di Nadia, spiegazione del gettone e delle modalità di invocazione';
       }
       return {
         box: 0,

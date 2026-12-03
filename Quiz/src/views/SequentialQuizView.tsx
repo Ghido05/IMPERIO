@@ -3,6 +3,7 @@ import SlideCanvas from '../components/SlideCanvas';
 import ClassificaGenerale_Board from '../ClassificaGenerale_Board';
 import PresenterPreviewPanel from '../components/PresenterPreviewPanel';
 import DjLaunchpadPanel from '../components/DjLaunchpadPanel';
+import ObsBroadcastModal from '../components/ObsBroadcastModal';
 import QRCode from 'qrcode';
 import { ScoreProvider, useScores } from '../context/ScoreContext';
 import type { Slide } from '../App';
@@ -513,12 +514,18 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
   });
   const [showLegend, setShowLegend] = useState(false);
   const [showIpadModal, setShowIpadModal] = useState(false);
+  const [showObsModal, setShowObsModal] = useState(false);
   const [scoresPanelTab, setScoresPanelTab] = useState<'scores' | 'launchpad'>('scores');
   const [serverUrl, setServerUrl] = useState('');
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState('');
-  const [ipadStatus, setIpadStatus] = useState({ ipadConnected: false, ipadCount: 0 });
+  const [ipadStatus, setIpadStatus] = useState({
+    ipadConnected: false,
+    ipadCount: 0,
+    broadcastConnected: false,
+    broadcastCount: 0,
+  });
 
-  // Get server URL and listen to iPad connection status from main process
+  // Get server URL and listen to iPad / OBS connection status from main process
   useEffect(() => {
     const isElectron = (window as any).electron !== undefined;
     if (isElectron) {
@@ -526,10 +533,33 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
       electron.getServerUrl().then((url: string) => {
         setServerUrl(url);
       });
+      if (electron.getBroadcastInfo) {
+        electron.getBroadcastInfo().then((info: any) => {
+          if (info) {
+            setIpadStatus((prev) => ({
+              ...prev,
+              broadcastConnected: Boolean(info.broadcastConnected),
+              broadcastCount: Number(info.broadcastCount) || 0,
+            }));
+          }
+        }).catch(() => {});
+      }
 
-      const unsubscribe = electron.onIpadConnectionStatus((status: { ipadConnected: boolean; ipadCount: number }) => {
-        setIpadStatus(status);
-      });
+      const unsubscribe = electron.onIpadConnectionStatus(
+        (status: {
+          ipadConnected: boolean;
+          ipadCount: number;
+          broadcastConnected?: boolean;
+          broadcastCount?: number;
+        }) => {
+          setIpadStatus({
+            ipadConnected: Boolean(status.ipadConnected),
+            ipadCount: Number(status.ipadCount) || 0,
+            broadcastConnected: Boolean(status.broadcastConnected),
+            broadcastCount: Number(status.broadcastCount) || 0,
+          });
+        }
+      );
       return unsubscribe;
     }
   }, []);
@@ -726,7 +756,17 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
         }
       }
       if (loaded) {
-        setSetupState(sanitizeSetupStateWithKnownAssets(loaded));
+        const sanitized = sanitizeSetupStateWithKnownAssets(loaded);
+        setSetupState(sanitized);
+        if (isElectron && (window as any).electron?.broadcastState) {
+          (window as any).electron.broadcastState({ setupStateUpdate: sanitized });
+          const currentScoresRaw = localStorage.getItem('imperio_quiz_scores');
+          if (currentScoresRaw) {
+            (window as any).electron.broadcastState({
+              localStorageUpdate: { key: 'imperio_quiz_scores', value: currentScoresRaw },
+            });
+          }
+        }
       }
     }
     loadData();
@@ -1391,6 +1431,23 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
             >
               <span className={`w-1.5 h-1.5 rounded-full ${ipadStatus.ipadConnected ? 'bg-emerald-500 animate-pulse' : 'bg-white/40'}`} />
               📱 iPad: {ipadStatus.ipadConnected ? `${ipadStatus.ipadCount} Connesso` : 'Disconnesso'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowObsModal(true)}
+              className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all flex items-center gap-1.5 cursor-pointer active:scale-[0.97] ${
+                ipadStatus.broadcastConnected
+                  ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-amber-300'
+                  : 'bg-white/5 hover:bg-white/10 border-white/10 text-white/75'
+              }`}
+              title="Apri coordinate OBS, URL overlay punteggi e anteprima Broadcast"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  ipadStatus.broadcastConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400/70'
+                }`}
+              />
+              🎥 OBS{ipadStatus.broadcastConnected ? ` (${ipadStatus.broadcastCount})` : ''}
             </button>
             <div className="h-4 w-px bg-white/15" />
             <WebSerialManager activeSlideId={activeSlide.id} activeSlideType={activeSlide.type} />
@@ -2084,6 +2141,14 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
           </div>
         </div>
       )}
+
+      <ObsBroadcastModal
+        isOpen={showObsModal}
+        onClose={() => setShowObsModal(false)}
+        broadcastConnected={ipadStatus.broadcastConnected}
+        broadcastCount={ipadStatus.broadcastCount}
+        fallbackServerUrl={serverUrl}
+      />
     </div>
   );
 }

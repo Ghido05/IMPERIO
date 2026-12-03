@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('electron', {
   },
   getServerUrl: () => ipcRenderer.invoke('get-server-url'),
   getAllIpAddresses: () => ipcRenderer.invoke('get-all-ip-addresses'),
+  getBroadcastInfo: () => ipcRenderer.invoke('get-broadcast-info'),
+  openBroadcastPreview: (options) => ipcRenderer.invoke('open-broadcast-preview', options),
   onIpadConnectionStatus: (callback) => {
     const subscription = (_event, status) => callback(status);
     ipcRenderer.on('ipad-connection-status', subscription);

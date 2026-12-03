@@ -7,12 +7,17 @@ const { WebSocketServer } = require('ws');
 const os = require('os');
 const net = require('net');
 
-// Disable autoplay gesture requirements
+// Disable autoplay gesture requirements and prevent Chromium from freezing video/animations
+// when gamesWindow is behind other windows (essential for OBS window capture on macOS)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 let presenterWindow;
 let gamesWindow;
 let scoresWindow;
+let broadcastWindow = null;
 let activePort = 3001;
 
 function createWindows() {
@@ -20,6 +25,7 @@ function createWindows() {
     preload: path.join(__dirname, 'preload.cjs'),
     nodeIntegration: false,
     contextIsolation: true,
+    backgroundThrottling: false,
   };
 
   // 1. Presenter Window
@@ -260,6 +266,12 @@ ipcMain.handle('write-setup-file', async (event, data) => {
   } catch (e) {
     console.error("Errore scrittura prod setup file:", e);
   }
+  if (data) {
+    latestSetupConfig = data;
+    try {
+      latestLocalStorage['imperio_quiz_setup_config_v1'] = JSON.stringify(data);
+    } catch {}
+  }
   return { success };
 });
 
@@ -490,9 +502,52 @@ const clients = new Set();
 let latestSlides = null;
 let latestActiveSlideId = '';
 let latestActiveSlide = null;
+let latestSetupConfig = null;
+let latestNadiaSetup = null;
 const latestLocalStorage = {};
 let latestLaunchpadState = { playingPadIds: [], masterVolume: 0.9 };
 let latestLaunchpadPads = null;
+
+function loadSetupConfigFromDisk() {
+  const devPath = path.join(__dirname, '../src/data/quiz_setup_config.json');
+  const prodPath = path.join(app.getPath('userData'), 'quiz_setup_config.json');
+  for (const candidate of [devPath, prodPath]) {
+    if (fs.existsSync(candidate)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf-8'));
+        latestSetupConfig = parsed;
+        if (!latestLocalStorage['imperio_quiz_setup_config_v1']) {
+          latestLocalStorage['imperio_quiz_setup_config_v1'] = JSON.stringify(parsed);
+        }
+        return parsed;
+      } catch (e) {
+        console.error('Errore lettura setup iniziale per broadcast:', e);
+      }
+    }
+  }
+  return null;
+}
+
+function getClientConnectionSummary() {
+  const uniqueIpads = new Set();
+  const uniqueBroadcasts = new Set();
+  for (const client of clients) {
+    if (client.readyState === 1) {
+      const id = client.deviceId || client._socket?.remoteAddress || 'unknown';
+      if (client.clientRole === 'broadcast') {
+        uniqueBroadcasts.add(id);
+      } else {
+        uniqueIpads.add(id);
+      }
+    }
+  }
+  return {
+    ipadConnected: uniqueIpads.size > 0,
+    ipadCount: uniqueIpads.size,
+    broadcastConnected: uniqueBroadcasts.size > 0,
+    broadcastCount: uniqueBroadcasts.size,
+  };
+}
 
 function getAllIpAddresses() {
   const interfaces = os.networkInterfaces();
@@ -553,14 +608,31 @@ function getLocalIpAddress() {
 }
 
 function startLocalServer() {
+  loadSetupConfigFromDisk();
   const expressApp = express();
   
-  // Abilita CORS per compatibilità con Safari / iPad
+  // Abilita CORS per compatibilità con Safari / iPad / OBS Browser Source
   expressApp.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.header('Access-Control-Allow-Headers', 'Content-Type');
     next();
+  });
+
+  // Endpoint bootstrap JSON per OBS Browser Source / Broadcast HUD
+  expressApp.get('/api/broadcast-bootstrap', (_req, res) => {
+    if (!latestSetupConfig) {
+      loadSetupConfigFromDisk();
+    }
+    res.json({
+      port: activePort,
+      slides: latestSlides,
+      activeSlideId: latestActiveSlideId,
+      activeSlide: latestActiveSlide,
+      setupConfig: latestSetupConfig,
+      nadiaSetup: latestNadiaSetup || latestSetupConfig?.nadia || null,
+      localStorage: latestLocalStorage,
+    });
   });
 
   const distPath = path.join(__dirname, '../dist');
@@ -609,6 +681,9 @@ function startLocalServer() {
       if (parsedUrl.pathname === '/ws') {
         wss.handleUpgrade(request, socket, head, (ws) => {
           ws.deviceId = parsedUrl.searchParams.get('deviceId') || socket.remoteAddress;
+          ws.clientRole =
+            parsedUrl.searchParams.get('role') ||
+            (String(ws.deviceId || '').startsWith('broadcast_') ? 'broadcast' : 'ipad');
           wss.emit('connection', ws, request);
         });
       } else {
@@ -635,12 +710,17 @@ function startLocalServer() {
     broadcastConnectionStatus();
     
     // Send initial state to the newly connected client
+    if (!latestSetupConfig) {
+      loadSetupConfigFromDisk();
+    }
     ws.send(JSON.stringify({
       type: 'init-state',
       data: {
         slides: latestSlides,
         activeSlideId: latestActiveSlideId,
         activeSlide: latestActiveSlide,
+        setupConfig: latestSetupConfig,
+        nadiaSetup: latestNadiaSetup || latestSetupConfig?.nadia || null,
         localStorage: latestLocalStorage,
         launchpadState: latestLaunchpadState,
         launchpadPads: latestLaunchpadPads
@@ -651,12 +731,17 @@ function startLocalServer() {
       try {
         const msg = JSON.parse(message);
         if (msg.type === 'request-state') {
+          if (!latestSetupConfig) {
+            loadSetupConfigFromDisk();
+          }
           ws.send(JSON.stringify({
             type: 'init-state',
             data: {
               slides: latestSlides,
               activeSlideId: latestActiveSlideId,
               activeSlide: latestActiveSlide,
+              setupConfig: latestSetupConfig,
+              nadiaSetup: latestNadiaSetup || latestSetupConfig?.nadia || null,
               localStorage: latestLocalStorage,
               launchpadState: latestLaunchpadState,
               launchpadPads: latestLaunchpadPads
@@ -676,6 +761,9 @@ function startLocalServer() {
           }
           if (scoresWindow && !scoresWindow.webContents.isDestroyed()) {
             scoresWindow.webContents.send('state-update', ipcState);
+          }
+          if (broadcastWindow && !broadcastWindow.webContents.isDestroyed()) {
+            broadcastWindow.webContents.send('state-update', ipcState);
           }
           
           // Broadcast to all OTHER WebSocket clients
@@ -746,16 +834,7 @@ function startLocalServer() {
 }
 
 function broadcastConnectionStatus() {
-  const uniqueDevices = new Set();
-  for (const client of clients) {
-    if (client.readyState === 1) {
-      uniqueDevices.add(client.deviceId || client._socket?.remoteAddress || 'unknown');
-    }
-  }
-  const status = {
-    ipadConnected: uniqueDevices.size > 0,
-    ipadCount: uniqueDevices.size
-  };
+  const status = getClientConnectionSummary();
   if (presenterWindow && !presenterWindow.webContents.isDestroyed()) {
     presenterWindow.webContents.send('ipad-connection-status', status);
   }
@@ -766,9 +845,25 @@ ipcMain.on('broadcast-state', (event, state) => {
   if (state.slides !== undefined) latestSlides = state.slides;
   if (state.activeSlideId !== undefined) latestActiveSlideId = state.activeSlideId;
   if (state.activeSlide !== undefined) latestActiveSlide = state.activeSlide;
+  if (state.setupStateUpdate !== undefined) {
+    latestSetupConfig = state.setupStateUpdate;
+    try {
+      latestLocalStorage['imperio_quiz_setup_config_v1'] = JSON.stringify(state.setupStateUpdate);
+    } catch {}
+  }
+  if (state.nadiaSetup !== undefined) {
+    latestNadiaSetup = state.nadiaSetup;
+  } else if (state.setupStateUpdate?.nadia) {
+    latestNadiaSetup = state.setupStateUpdate.nadia;
+  }
   if (state.localStorageUpdate) {
     const { key, value } = state.localStorageUpdate;
     latestLocalStorage[key] = value;
+    if (key === 'imperio_quiz_setup_config_v1' && typeof value === 'string') {
+      try {
+        latestSetupConfig = JSON.parse(value);
+      } catch {}
+    }
   }
 
   // Broadcast state to all windows except the sender
@@ -781,6 +876,9 @@ ipcMain.on('broadcast-state', (event, state) => {
   if (scoresWindow && event.sender !== scoresWindow.webContents && !scoresWindow.webContents.isDestroyed()) {
     scoresWindow.webContents.send('state-update', state);
   }
+  if (broadcastWindow && event.sender !== broadcastWindow.webContents && !broadcastWindow.webContents.isDestroyed()) {
+    broadcastWindow.webContents.send('state-update', state);
+  }
 
   // Forward updates to connected web clients
   const wsMessage = JSON.stringify({
@@ -788,7 +886,9 @@ ipcMain.on('broadcast-state', (event, state) => {
     data: state.localStorageUpdate ? state.localStorageUpdate : {
       slides: latestSlides,
       activeSlideId: latestActiveSlideId,
-      activeSlide: latestActiveSlide
+      activeSlide: latestActiveSlide,
+      setupStateUpdate: state.setupStateUpdate,
+      nadiaSetup: state.nadiaSetup || state.setupStateUpdate?.nadia,
     }
   });
 
@@ -839,6 +939,90 @@ ipcMain.handle('get-all-ip-addresses', () => {
     defaultIp: getLocalIpAddress(),
     port: activePort
   };
+});
+
+ipcMain.handle('get-broadcast-info', () => {
+  const ip = getLocalIpAddress();
+  const status = getClientConnectionSummary();
+  return {
+    port: activePort,
+    localBaseUrl: `http://localhost:${activePort}`,
+    networkBaseUrl: `http://${ip}:${activePort}`,
+    hudUrl: `http://localhost:${activePort}/?mode=broadcast-hud`,
+    camHudUrl: `http://localhost:${activePort}/?mode=broadcast-hud&scene=cam`,
+    fullBroadcastUrl: `http://${ip}:${activePort}/?mode=broadcast`,
+    broadcastConnected: status.broadcastConnected,
+    broadcastCount: status.broadcastCount,
+  };
+});
+
+ipcMain.handle('open-broadcast-preview', async (_event, options = {}) => {
+  const mode = options.mode === 'broadcast-hud' ? 'broadcast-hud' : 'broadcast';
+  const scene = options.scene === 'cam' ? 'cam' : 'quiz';
+  const query = { mode, preview: '1', ...(scene === 'cam' ? { scene: 'cam' } : {}) };
+  const queryString = new URLSearchParams(query).toString();
+  const isDev = process.env.NODE_ENV === 'development';
+
+  if (broadcastWindow && !broadcastWindow.isDestroyed()) {
+    if (isDev) {
+      await broadcastWindow.loadURL(`http://localhost:5173/?${queryString}`);
+    } else {
+      await broadcastWindow.loadFile(path.join(__dirname, '../dist/index.html'), { query });
+    }
+    broadcastWindow.focus();
+    return { success: true };
+  }
+
+  broadcastWindow = new BrowserWindow({
+    width: 1280,
+    height: 720,
+    useContentSize: true,
+    fullscreenable: true,
+    backgroundColor: '#09090b',
+    title: 'IMPERIO - Anteprima Broadcast OBS',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      backgroundThrottling: false,
+    },
+  });
+
+  broadcastWindow.webContents.setAudioMuted(true);
+  broadcastWindow.webContents.on('did-finish-load', () => {
+    if (!broadcastWindow || broadcastWindow.isDestroyed()) return;
+    broadcastWindow.webContents.setAudioMuted(true);
+    broadcastWindow.webContents.send('state-update', {
+      slides: latestSlides,
+      activeSlideId: latestActiveSlideId,
+      activeSlide: latestActiveSlide,
+      setupStateUpdate: latestSetupConfig,
+      nadiaSetup: latestNadiaSetup || latestSetupConfig?.nadia || null,
+    });
+  });
+
+  broadcastWindow.on('closed', () => {
+    broadcastWindow = null;
+  });
+
+  const notifyViewport = () => {
+    setTimeout(() => {
+      if (broadcastWindow && !broadcastWindow.isDestroyed()) {
+        broadcastWindow.webContents.send('viewport-changed');
+      }
+    }, 50);
+  };
+  broadcastWindow.on('enter-full-screen', notifyViewport);
+  broadcastWindow.on('leave-full-screen', notifyViewport);
+  broadcastWindow.on('resize', notifyViewport);
+
+  if (isDev) {
+    await broadcastWindow.loadURL(`http://localhost:5173/?${queryString}`);
+  } else {
+    await broadcastWindow.loadFile(path.join(__dirname, '../dist/index.html'), { query });
+  }
+
+  return { success: true };
 });
 
 const FIXED_BUZZER_IP = '192.168.1.142';

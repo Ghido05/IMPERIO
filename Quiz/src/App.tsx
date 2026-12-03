@@ -4,6 +4,7 @@ import PresenterView from './views/PresenterView';
 import GamesView from './views/GamesView';
 import ScoresView from './views/ScoresView';
 import IpadView from './views/IpadView';
+import BroadcastView from './views/BroadcastView';
 import { djSoundEngine, type DjPadConfig } from './lib/djSoundEngine';
 import {
   LAUNCHPAD_PADS_UPDATED_EVENT,
@@ -54,6 +55,13 @@ function App() {
 
   // Reset game states and scores at session startup, preserving setup configuration
   useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const currentMode = urlParams.get('mode');
+    // I client remoti/overlay (iPad, OBS Broadcast) non devono mai resettare lo stato della sessione
+    if (currentMode === 'ipad' || currentMode === 'broadcast-hud' || currentMode === 'broadcast') {
+      return;
+    }
+
     const hasReset = sessionStorage.getItem('imperio_session_reset_done');
     if (!hasReset) {
       sessionStorage.setItem('imperio_session_reset_done', 'true');
@@ -179,11 +187,22 @@ function App() {
 
     if (forceSandbox) {
       setIsSandbox(true);
+      document.title = 'IMPERIO - Sandbox';
     } else if (currentMode) {
       setMode(currentMode);
+      const titles: Record<string, string> = {
+        presenter: 'IMPERIO - Relatore',
+        games: 'IMPERIO - Giochi',
+        scores: 'IMPERIO - Punti',
+        ipad: 'IMPERIO - iPad',
+        broadcast: 'IMPERIO - Broadcast',
+        'broadcast-hud': 'IMPERIO - Broadcast HUD',
+      };
+      document.title = titles[currentMode] || 'IMPERIO';
     } else {
       // Default to presenter if no mode is specified (e.g. standard browser open without params)
       setMode('presenter');
+      document.title = 'IMPERIO - Relatore';
     }
   }, []);
 
@@ -296,6 +315,14 @@ function App() {
 
   if (mode === 'ipad') {
     return <IpadView />;
+  }
+
+  if (mode === 'broadcast-hud') {
+    return <BroadcastView variant="hud" />;
+  }
+
+  if (mode === 'broadcast') {
+    return <BroadcastView variant="full" />;
   }
 
   // Fallback

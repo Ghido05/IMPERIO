@@ -43,6 +43,8 @@ export default function VideoBoard({ interactive = true, isPresenter }: VideoBoa
     if (
       params.get('mode') === 'games' ||
       params.get('mode') === 'scores' ||
+      params.get('mode') === 'broadcast' ||
+      params.get('mode') === 'broadcast-hud' ||
       params.get('project') === 'true'
     ) {
       return false;

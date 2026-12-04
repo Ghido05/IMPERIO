@@ -6,6 +6,7 @@ const http = require('http');
 const { WebSocketServer } = require('ws');
 const os = require('os');
 const net = require('net');
+const { ObsController } = require('./obsController.cjs');
 
 // Disable autoplay gesture requirements and prevent Chromium from freezing video/animations
 // when gamesWindow is behind other windows (essential for OBS window capture on macOS)
@@ -18,6 +19,7 @@ let presenterWindow;
 let gamesWindow;
 let scoresWindow;
 let broadcastWindow = null;
+let obsController = null;
 let activePort = 3001;
 
 function createWindows() {
@@ -531,11 +533,14 @@ function loadSetupConfigFromDisk() {
 function getClientConnectionSummary() {
   const uniqueIpads = new Set();
   const uniqueBroadcasts = new Set();
+  const uniqueObsRemotes = new Set();
   for (const client of clients) {
     if (client.readyState === 1) {
       const id = client.deviceId || client._socket?.remoteAddress || 'unknown';
       if (client.clientRole === 'broadcast') {
         uniqueBroadcasts.add(id);
+      } else if (client.clientRole === 'obs-remote') {
+        uniqueObsRemotes.add(id);
       } else {
         uniqueIpads.add(id);
       }
@@ -546,6 +551,7 @@ function getClientConnectionSummary() {
     ipadCount: uniqueIpads.size,
     broadcastConnected: uniqueBroadcasts.size > 0,
     broadcastCount: uniqueBroadcasts.size,
+    obsRemoteCount: uniqueObsRemotes.size,
   };
 }
 
@@ -635,6 +641,57 @@ function startLocalServer() {
     });
   });
 
+  // Endpoint REST leggeri per la Mini-Regia OBS Remota (?mode=obs-remote su telefono/iPad/2° PC)
+  expressApp.options('/api/obs/:action', (_req, res) => {
+    res.sendStatus(204);
+  });
+
+  expressApp.get('/api/obs/state', (_req, res) => {
+    if (!obsController) {
+      return res.json({ connected: false, connecting: false, scenes: [], currentScene: '', recording: false });
+    }
+    res.json(obsController.getPublicState());
+  });
+
+  expressApp.get('/api/obs/screenshot', async (req, res) => {
+    if (!obsController) {
+      return res.status(503).json({ ok: false, error: 'Controller OBS non inizializzato' });
+    }
+    try {
+      const width = Math.min(1280, Math.max(320, parseInt(String(req.query.w || '768'), 10) || 768));
+      const height = Math.min(720, Math.max(180, parseInt(String(req.query.h || '432'), 10) || 432));
+      const quality = Math.min(90, Math.max(30, parseInt(String(req.query.q || '62'), 10) || 62));
+      const shot = await obsController.getProgramScreenshot({ width, height, quality });
+      res.json({ ok: true, ...shot });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: err.message || 'Anteprima non disponibile' });
+    }
+  });
+
+  expressApp.post('/api/obs/scene', express.json(), async (req, res) => {
+    if (!obsController) {
+      return res.status(503).json({ ok: false, error: 'Controller OBS non inizializzato' });
+    }
+    try {
+      const state = await obsController.setScene(req.body?.sceneName);
+      res.json({ ok: true, state });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message || 'Errore cambio scena' });
+    }
+  });
+
+  expressApp.post('/api/obs/record', express.json(), async (req, res) => {
+    if (!obsController) {
+      return res.status(503).json({ ok: false, error: 'Controller OBS non inizializzato' });
+    }
+    try {
+      const state = await obsController.controlRecord(req.body?.action || 'toggle');
+      res.json({ ok: true, state });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message || 'Errore controllo registrazione' });
+    }
+  });
+
   const distPath = path.join(__dirname, '../dist');
 
   // In Development Mode (npm run dev), inoltra le richieste HTTP a Vite su 5173
@@ -681,9 +738,14 @@ function startLocalServer() {
       if (parsedUrl.pathname === '/ws') {
         wss.handleUpgrade(request, socket, head, (ws) => {
           ws.deviceId = parsedUrl.searchParams.get('deviceId') || socket.remoteAddress;
+          const rawDevId = String(ws.deviceId || '');
           ws.clientRole =
             parsedUrl.searchParams.get('role') ||
-            (String(ws.deviceId || '').startsWith('broadcast_') ? 'broadcast' : 'ipad');
+            (rawDevId.startsWith('broadcast_')
+              ? 'broadcast'
+              : rawDevId.startsWith('obs_remote_')
+              ? 'obs-remote'
+              : 'ipad');
           wss.emit('connection', ws, request);
         });
       } else {
@@ -723,7 +785,8 @@ function startLocalServer() {
         nadiaSetup: latestNadiaSetup || latestSetupConfig?.nadia || null,
         localStorage: latestLocalStorage,
         launchpadState: latestLaunchpadState,
-        launchpadPads: latestLaunchpadPads
+        launchpadPads: latestLaunchpadPads,
+        obsState: obsController ? obsController.getPublicState() : null,
       }
     }));
     
@@ -744,7 +807,8 @@ function startLocalServer() {
               nadiaSetup: latestNadiaSetup || latestSetupConfig?.nadia || null,
               localStorage: latestLocalStorage,
               launchpadState: latestLaunchpadState,
-              launchpadPads: latestLaunchpadPads
+              launchpadPads: latestLaunchpadPads,
+              obsState: obsController ? obsController.getPublicState() : null,
             }
           }));
         } else if (msg.type === 'local-storage-update') {
@@ -951,9 +1015,65 @@ ipcMain.handle('get-broadcast-info', () => {
     hudUrl: `http://localhost:${activePort}/?mode=broadcast-hud`,
     camHudUrl: `http://localhost:${activePort}/?mode=broadcast-hud&scene=cam`,
     fullBroadcastUrl: `http://${ip}:${activePort}/?mode=broadcast`,
+    obsRemoteUrl: `http://${ip}:${activePort}/?mode=obs-remote`,
     broadcastConnected: status.broadcastConnected,
     broadcastCount: status.broadcastCount,
+    obsRemoteCount: status.obsRemoteCount,
   };
+});
+
+ipcMain.handle('obs:get-state', () => {
+  if (!obsController) {
+    return {
+      connected: false,
+      connecting: false,
+      authError: '',
+      lastError: '',
+      currentScene: '',
+      scenes: [],
+      recording: false,
+      recordingPaused: false,
+      recordingDurationMs: 0,
+      config: { enabled: true, host: '127.0.0.1', port: 4455, hasPassword: false },
+    };
+  }
+  return obsController.getPublicState();
+});
+
+ipcMain.handle('obs:update-config', (_event, config) => {
+  if (!obsController) return { ok: false, error: 'Controller OBS non attivo' };
+  const state = obsController.updateConfig(config || {});
+  return { ok: true, state };
+});
+
+ipcMain.handle('obs:set-scene', async (_event, sceneName) => {
+  if (!obsController) return { ok: false, error: 'Controller OBS non attivo' };
+  try {
+    const state = await obsController.setScene(sceneName);
+    return { ok: true, state };
+  } catch (err) {
+    return { ok: false, error: err.message || 'Errore cambio scena OBS' };
+  }
+});
+
+ipcMain.handle('obs:control-record', async (_event, action) => {
+  if (!obsController) return { ok: false, error: 'Controller OBS non attivo' };
+  try {
+    const state = await obsController.controlRecord(action || 'toggle');
+    return { ok: true, state };
+  } catch (err) {
+    return { ok: false, error: err.message || 'Errore controllo registrazione OBS' };
+  }
+});
+
+ipcMain.handle('obs:get-screenshot', async (_event, options = {}) => {
+  if (!obsController) return { ok: false, error: 'Controller OBS non attivo' };
+  try {
+    const shot = await obsController.getProgramScreenshot(options);
+    return { ok: true, ...shot };
+  } catch (err) {
+    return { ok: false, error: err.message || 'Anteprima OBS non disponibile' };
+  }
 });
 
 ipcMain.handle('open-broadcast-preview', async (_event, options = {}) => {
@@ -1138,6 +1258,25 @@ app.whenReady().then(() => {
     return false;
   });
 
+  obsController = new ObsController({
+    configPath: path.join(app.getPath('userData'), 'obs_ws_config.json'),
+    onStateChange: (obsState) => {
+      if (presenterWindow && !presenterWindow.webContents.isDestroyed()) {
+        presenterWindow.webContents.send('obs-state-update', obsState);
+      }
+      const wsPayload = JSON.stringify({
+        type: 'obs-state-update',
+        data: obsState,
+      });
+      for (const client of clients) {
+        if (client.readyState === 1 && client.clientRole === 'obs-remote') {
+          client.send(wsPayload);
+        }
+      }
+    },
+  });
+  obsController.start();
+
   startLocalServer();
   createWindows();
 
@@ -1146,6 +1285,12 @@ app.whenReady().then(() => {
       createWindows();
     }
   });
+});
+
+app.on('before-quit', () => {
+  if (obsController) {
+    obsController.stop();
+  }
 });
 
 app.on('window-all-closed', () => {

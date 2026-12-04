@@ -4,6 +4,7 @@ import ClassificaGenerale_Board from '../ClassificaGenerale_Board';
 import PresenterPreviewPanel from '../components/PresenterPreviewPanel';
 import DjLaunchpadPanel from '../components/DjLaunchpadPanel';
 import ObsBroadcastModal from '../components/ObsBroadcastModal';
+import { INITIAL_OBS_STATE, formatObsDuration, type ObsState } from '../lib/obsTypes';
 import QRCode from 'qrcode';
 import { ScoreProvider, useScores } from '../context/ScoreContext';
 import type { Slide } from '../App';
@@ -524,6 +525,9 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     broadcastConnected: false,
     broadcastCount: 0,
   });
+  const [obsState, setObsState] = useState<ObsState>(INITIAL_OBS_STATE);
+  const [obsHeaderDurationMs, setObsHeaderDurationMs] = useState(0);
+  const obsDurationAnchorRef = useRef<{ baseMs: number; at: number }>({ baseMs: 0, at: Date.now() });
 
   // Get server URL and listen to iPad / OBS connection status from main process
   useEffect(() => {
@@ -544,8 +548,13 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
           }
         }).catch(() => {});
       }
+      if (electron.getObsState) {
+        electron.getObsState().then((st: ObsState) => {
+          if (st) setObsState(st);
+        }).catch(() => {});
+      }
 
-      const unsubscribe = electron.onIpadConnectionStatus(
+      const unsubscribeIpad = electron.onIpadConnectionStatus(
         (status: {
           ipadConnected: boolean;
           ipadCount: number;
@@ -560,8 +569,40 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
           });
         }
       );
-      return unsubscribe;
+      const unsubscribeObs = electron.onObsStateUpdate?.((st: ObsState) => {
+        if (st) setObsState(st);
+      });
+
+      return () => {
+        unsubscribeIpad();
+        if (unsubscribeObs) unsubscribeObs();
+      };
     }
+  }, []);
+
+  useEffect(() => {
+    obsDurationAnchorRef.current = {
+      baseMs: obsState.recordingDurationMs || 0,
+      at: Date.now(),
+    };
+    setObsHeaderDurationMs(obsState.recordingDurationMs || 0);
+  }, [obsState.recordingDurationMs, obsState.recording, obsState.recordingPaused]);
+
+  useEffect(() => {
+    if (!obsState.connected || !obsState.recording || obsState.recordingPaused) return;
+    const id = setInterval(() => {
+      const { baseMs, at } = obsDurationAnchorRef.current;
+      setObsHeaderDurationMs(baseMs + (Date.now() - at));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [obsState.connected, obsState.recording, obsState.recordingPaused]);
+
+  const handleQuickObsScene = useCallback((sceneName: string) => {
+    const electron = (window as any).electron;
+    if (!electron?.setObsScene) return;
+    electron.setObsScene(sceneName).then((res: any) => {
+      if (res?.state) setObsState(res.state);
+    }).catch(() => {});
   }, []);
 
   // Generate QR Code when server URL is available
@@ -1436,19 +1477,52 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
               type="button"
               onClick={() => setShowObsModal(true)}
               className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all flex items-center gap-1.5 cursor-pointer active:scale-[0.97] ${
-                ipadStatus.broadcastConnected
+                obsState.recording
+                  ? 'bg-rose-600/20 hover:bg-rose-600/30 border-rose-500/50 text-rose-200'
+                  : obsState.connected || ipadStatus.broadcastConnected
                   ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-amber-300'
                   : 'bg-white/5 hover:bg-white/10 border-white/10 text-white/75'
               }`}
-              title="Apri coordinate OBS, URL overlay punteggi e anteprima Broadcast"
+              title="Apri Regia OBS, controllo remoto e coordinate Broadcast"
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  ipadStatus.broadcastConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400/70'
+                  obsState.recording
+                    ? 'bg-rose-500 animate-pulse'
+                    : obsState.connected || ipadStatus.broadcastConnected
+                    ? 'bg-emerald-400 animate-pulse'
+                    : 'bg-amber-400/70'
                 }`}
               />
-              🎥 OBS{ipadStatus.broadcastConnected ? ` (${ipadStatus.broadcastCount})` : ''}
+              {obsState.recording
+                ? `REC ${formatObsDuration(obsHeaderDurationMs)}`
+                : `🎥 OBS${ipadStatus.broadcastConnected ? ` (${ipadStatus.broadcastCount})` : ''}`}
             </button>
+            {obsState.connected && obsState.scenes.length > 0 && (
+              <div
+                className="flex items-center gap-1 bg-black/40 p-0.5 rounded-lg border border-white/10"
+                title="Cambio scena rapido OBS"
+              >
+                {obsState.scenes.slice(0, 3).map((sceneName) => {
+                  const isActive = obsState.currentScene === sceneName;
+                  return (
+                    <button
+                      key={sceneName}
+                      type="button"
+                      onClick={() => handleQuickObsScene(sceneName)}
+                      className={`px-2 py-1 rounded-md text-[11px] font-bold max-w-[104px] truncate cursor-pointer transition-all duration-150 active:scale-[0.97] ${
+                        isActive
+                          ? 'bg-amber-500 text-zinc-950 shadow-sm'
+                          : 'text-zinc-300 hover:text-white hover:bg-white/10'
+                      }`}
+                      title={`Passa alla scena OBS: ${sceneName}`}
+                    >
+                      {sceneName}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="h-4 w-px bg-white/15" />
             <WebSerialManager activeSlideId={activeSlide.id} activeSlideType={activeSlide.type} />
           </div>
@@ -2147,6 +2221,8 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
         onClose={() => setShowObsModal(false)}
         broadcastConnected={ipadStatus.broadcastConnected}
         broadcastCount={ipadStatus.broadcastCount}
+        obsState={obsState}
+        onObsStateChange={setObsState}
         fallbackServerUrl={serverUrl}
       />
     </div>

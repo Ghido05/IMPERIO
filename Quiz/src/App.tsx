@@ -5,6 +5,7 @@ import GamesView from './views/GamesView';
 import ScoresView from './views/ScoresView';
 import IpadView from './views/IpadView';
 import BroadcastView from './views/BroadcastView';
+import ObsRemoteView from './views/ObsRemoteView';
 import { djSoundEngine, type DjPadConfig } from './lib/djSoundEngine';
 import {
   LAUNCHPAD_PADS_UPDATED_EVENT,
@@ -57,8 +58,13 @@ function App() {
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const currentMode = urlParams.get('mode');
-    // I client remoti/overlay (iPad, OBS Broadcast) non devono mai resettare lo stato della sessione
-    if (currentMode === 'ipad' || currentMode === 'broadcast-hud' || currentMode === 'broadcast') {
+    // I client remoti/overlay (iPad, OBS Broadcast, OBS Remote) non devono mai resettare lo stato della sessione
+    if (
+      currentMode === 'ipad' ||
+      currentMode === 'broadcast-hud' ||
+      currentMode === 'broadcast' ||
+      currentMode === 'obs-remote'
+    ) {
       return;
     }
 
@@ -197,6 +203,7 @@ function App() {
         ipad: 'IMPERIO - iPad',
         broadcast: 'IMPERIO - Broadcast',
         'broadcast-hud': 'IMPERIO - Broadcast HUD',
+        'obs-remote': 'IMPERIO - Regia OBS',
       };
       document.title = titles[currentMode] || 'IMPERIO';
     } else {
@@ -323,6 +330,10 @@ function App() {
 
   if (mode === 'broadcast') {
     return <BroadcastView variant="full" />;
+  }
+
+  if (mode === 'obs-remote') {
+    return <ObsRemoteView />;
   }
 
   // Fallback

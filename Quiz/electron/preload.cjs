@@ -42,6 +42,16 @@ contextBridge.exposeInMainWorld('electron', {
   getAllIpAddresses: () => ipcRenderer.invoke('get-all-ip-addresses'),
   getBroadcastInfo: () => ipcRenderer.invoke('get-broadcast-info'),
   openBroadcastPreview: (options) => ipcRenderer.invoke('open-broadcast-preview', options),
+  getObsState: () => ipcRenderer.invoke('obs:get-state'),
+  updateObsConfig: (config) => ipcRenderer.invoke('obs:update-config', config),
+  setObsScene: (sceneName) => ipcRenderer.invoke('obs:set-scene', sceneName),
+  controlObsRecord: (action) => ipcRenderer.invoke('obs:control-record', action),
+  getObsScreenshot: (options) => ipcRenderer.invoke('obs:get-screenshot', options),
+  onObsStateUpdate: (callback) => {
+    const subscription = (_event, state) => callback(state);
+    ipcRenderer.on('obs-state-update', subscription);
+    return () => ipcRenderer.removeListener('obs-state-update', subscription);
+  },
   onIpadConnectionStatus: (callback) => {
     const subscription = (_event, status) => callback(status);
     ipcRenderer.on('ipad-connection-status', subscription);

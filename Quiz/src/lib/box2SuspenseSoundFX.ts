@@ -14,7 +14,16 @@ class Box2SuspenseSoundFXEngine {
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     const mode = new URLSearchParams(window.location.search).get('mode');
-    if (mode === 'games' || mode === 'scores') return null;
+    if (
+      mode === 'games' ||
+      mode === 'scores' ||
+      mode === 'broadcast' ||
+      mode === 'broadcast-hud' ||
+      mode === 'ipad' ||
+      mode === 'obs-remote'
+    ) {
+      return null;
+    }
 
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
@@ -182,33 +191,43 @@ class Box2SuspenseSoundFXEngine {
   playErrorReveal() {
     const ctx = this.getContext();
     if (!ctx) return;
-    const now = Math.max(ctx.currentTime, 0.05);
 
-    // 1. Dissonanza cupa a 2 frequenze (intervallo di tritono / discesa)
-    [155, 110].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const filter = ctx.createBiquadFilter();
+    const schedule = () => {
+      if (ctx.state === 'closed') return;
+      const now = Math.max(ctx.currentTime, 0.02);
 
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + idx * 0.08 + 0.55);
+      // 1. Dissonanza cupa a 2 frequenze (intervallo di tritono / discesa)
+      [155, 110].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const filter = ctx.createBiquadFilter();
 
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(900, now);
-      filter.frequency.exponentialRampToValueAtTime(140, now + 0.65);
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + idx * 0.08 + 0.55);
 
-      gain.gain.setValueAtTime(0.001, now + idx * 0.08);
-      gain.gain.linearRampToValueAtTime(0.32, now + idx * 0.08 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.75);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(900, now);
+        filter.frequency.exponentialRampToValueAtTime(140, now + 0.65);
 
-      osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+        gain.gain.linearRampToValueAtTime(0.32, now + idx * 0.08 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.75);
 
-      osc.start(now + idx * 0.08);
-      osc.stop(now + idx * 0.08 + 0.8);
-    });
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now + idx * 0.08);
+        osc.stop(now + idx * 0.08 + 0.8);
+      });
+    };
+
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(schedule).catch(() => {});
+    } else {
+      schedule();
+    }
   }
 }
 

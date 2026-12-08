@@ -147,7 +147,16 @@ const BONUS_CONFIGS = [
 function playSound(type: 'roll' | 'land' | 'correct' | 'wrong' | 'eliminate' | 'wipeout' | 'victory') {
   if (typeof window !== 'undefined') {
     const mode = new URLSearchParams(window.location.search).get('mode');
-    if (mode === 'games' || mode === 'scores') return;
+    if (
+      mode === 'games' ||
+      mode === 'scores' ||
+      mode === 'broadcast' ||
+      mode === 'broadcast-hud' ||
+      mode === 'ipad' ||
+      mode === 'obs-remote'
+    ) {
+      return;
+    }
   }
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -1168,7 +1177,16 @@ export default function FinaleSquadre_Board({
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
     const mode = params.get('mode');
-    if (mode === 'games' || mode === 'scores') return true;
+    if (
+      mode === 'games' ||
+      mode === 'scores' ||
+      mode === 'broadcast' ||
+      mode === 'broadcast-hud' ||
+      mode === 'ipad' ||
+      mode === 'obs-remote'
+    ) {
+      return true;
+    }
     if (params.get('project') === 'true') return true;
     if (isPresenterProp !== undefined) return !isPresenterProp;
     return false;
@@ -1364,7 +1382,11 @@ export default function FinaleSquadre_Board({
     setDieTargetFace(null);
     setTargetTeam(null);
   }, [setDiceRollState, setSelectedDieFace, setDieTargetFace, setTargetTeam]);
-  const [teamNames, setTeamNames] = useState<string[]>(['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3']);
+  const [syncedTeamNames] = useSyncedState<string[] | null>('playstate_team_names', null);
+  const [fallbackTeamNames, setFallbackTeamNames] = useState<string[]>(['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3']);
+  const teamNames =
+    (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3 ? syncedTeamNames : null) ||
+    fallbackTeamNames;
   const [setupConfig, setSetupConfig] = useState<any>(null);
 
   // Load team names and setup configuration
@@ -1375,7 +1397,7 @@ export default function FinaleSquadre_Board({
         const parsed = JSON.parse(saved);
         setSetupConfig(parsed);
         if (parsed?.punteggi?.nomiSquadre && Array.isArray(parsed.punteggi.nomiSquadre)) {
-          setTeamNames([
+          setFallbackTeamNames([
             parsed.punteggi.nomiSquadre[0] || 'SQUADRA 1',
             parsed.punteggi.nomiSquadre[1] || 'SQUADRA 2',
             parsed.punteggi.nomiSquadre[2] || 'SQUADRA 3',
@@ -1403,8 +1425,11 @@ export default function FinaleSquadre_Board({
   // Transition timer for automatic turn progression after elimination animation
   const [isResolving, setIsResolving] = useState(false);
   const resolveTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const [manuallySelected, setManuallySelected] = useState(false);
+  // Sincronizzato fra finestre: una volta avviata la partita o cambiato turno/omini, non forzare mai il ritorno alla 3ª classificata
+  const [turnStarted, setTurnStarted] = useSyncedState<boolean>('playstate_finale_turn_started', false);
   const prevRankingSigRef = useRef<string>('');
+  const eliminatedMembersRef = useRef<Record<TeamId, number[]>>(eliminatedMembers);
+  eliminatedMembersRef.current = eliminatedMembers;
 
   useEffect(() => {
     return () => {
@@ -1472,53 +1497,54 @@ export default function FinaleSquadre_Board({
     prevWinnerRef.current = winningTeamId;
   }, [winningTeamId, interactive]);
 
-  // Synchronize active team with 3rd place team (fewest points)
+  // Synchronize active team with 3rd place team (fewest points) — SOLO dal Relatore e SOLO prima che la manche sia iniziata
   useEffect(() => {
+    if (isGamesMode || !interactive) return;
+
     const currentSig = rankingOrder.join('-');
     const isFirstRun = prevRankingSigRef.current === '';
     const rankingChanged = !isFirstRun && prevRankingSigRef.current !== currentSig;
     prevRankingSigRef.current = currentSig;
 
-    // 1. If scores/ranking changed in this session, reset manual override and force starting team to 3rd place team
-    if (rankingChanged) {
-      setManuallySelected(false);
+    // 1. Se la classifica cambia prima che la partita sia iniziata, allinea alla nuova 3ª classificata
+    if (rankingChanged && !hasEliminatedMembers && !turnStarted) {
       const startingTeam = rankingOrder[0];
       setActiveTeam(startingTeam);
       clearDiceState();
       return;
     }
 
-    // 2. If no omini have been eliminated yet and host has not manually clicked a team in this session,
-    // ensure activeTeam is the 3rd place team (starts first)
-    if (!hasEliminatedMembers && !manuallySelected) {
+    // 2. All'avvio iniziale (nessun omino toccato e nessun cambio turno ancora fatto), parti dalla 3ª classificata
+    if (!hasEliminatedMembers && !turnStarted) {
       const startingTeam = rankingOrder[0];
       if (activeTeam !== startingTeam) {
         setActiveTeam(startingTeam);
       }
     }
-  }, [rankingOrder, activeTeam, setActiveTeam, hasEliminatedMembers, manuallySelected, clearDiceState]);
+  }, [isGamesMode, interactive, rankingOrder, activeTeam, setActiveTeam, hasEliminatedMembers, turnStarted, clearDiceState]);
 
-  // Assicura che il turno iniziale venga sempre scritto in localStorage per la sincronizzazione con ClassificaGenerale
+  // Assicura che il turno iniziale venga sempre scritto in localStorage dal Relatore per la sincronizzazione con ClassificaGenerale
   const syncedInitialTurnRef = useRef(false);
   useEffect(() => {
+    if (isGamesMode || !interactive) return;
     if (!syncedInitialTurnRef.current) {
       syncedInitialTurnRef.current = true;
       if (localStorage.getItem('playstate_finale_active_team') === null) {
         setActiveTeam(activeTeam);
       }
     }
-  }, [activeTeam, setActiveTeam]);
+  }, [isGamesMode, interactive, activeTeam, setActiveTeam]);
 
   // Function to get the next team in rotation (3rd place -> 2nd place -> 1st place -> 3rd place...)
-  // Automatically prioritizes teams that still have members alive
-  const getNextTurnTeam = (currentTeam: TeamId): TeamId => {
+  // Automatically prioritizes teams that still have members alive (reads live ref to avoid stale closures)
+  const getNextTurnTeam = (currentTeam: TeamId, elimSnapshot: Record<TeamId, number[]> = eliminatedMembersRef.current): TeamId => {
     const currentIndex = rankingOrder.indexOf(currentTeam);
     const validIndex = currentIndex >= 0 ? currentIndex : 0;
 
     for (let step = 1; step <= rankingOrder.length; step++) {
       const candidate = rankingOrder[(validIndex + step) % rankingOrder.length];
       const maxCount = startingMembers[candidate] ?? 6;
-      const eliminated = eliminatedMembers[candidate]?.length ?? 0;
+      const eliminated = elimSnapshot[candidate]?.length ?? 0;
       if (eliminated < maxCount) {
         return candidate;
       }
@@ -1546,6 +1572,7 @@ export default function FinaleSquadre_Board({
     const nextRollId = Math.max(now, (diceRollState?.rollId ?? 0) + 1);
     lastHandledRollIdRef.current = nextRollId;
 
+    setTurnStarted(true);
     setRolling(true);
     setSelectedDieFace(null);
     setTargetTeam(null);
@@ -1562,7 +1589,7 @@ export default function FinaleSquadre_Board({
     // 0 : nessun bersaglio (rispondere per salvarsi)
     const isTeamAlive = (tId: TeamId) => {
       const maxCount = startingMembers[tId] ?? 6;
-      const elim = eliminatedMembers[tId]?.length ?? 0;
+      const elim = eliminatedMembersRef.current[tId]?.length ?? 0;
       return elim < maxCount;
     };
 
@@ -1611,6 +1638,7 @@ export default function FinaleSquadre_Board({
 
   // Eliminate one member from a team
   const eliminateMember = (teamId: TeamId) => {
+    setTurnStarted(true);
     setEliminatedMembers((prev) => {
       const currentList = prev[teamId] || [];
       const maxCount = startingMembers[teamId];
@@ -1621,43 +1649,53 @@ export default function FinaleSquadre_Board({
       const remainingCubes = assignedCubes.filter((c) => !currentList.includes(c));
       const toEliminate = remainingCubes[0]; // Elimination strictly begins from lowest assigned up to 6
       if (toEliminate === undefined) return prev;
-      return {
+      const next = {
         ...prev,
         [teamId]: [...currentList, toEliminate],
       };
+      eliminatedMembersRef.current = next;
+      return next;
     });
   };
 
   // Restore one member
   const restoreMember = (teamId: TeamId) => {
+    setTurnStarted(true);
     setEliminatedMembers((prev) => {
       const currentList = prev[teamId] || [];
       if (currentList.length === 0) return prev;
       const nextList = [...currentList];
       nextList.pop();
-      return {
+      const next = {
         ...prev,
         [teamId]: nextList,
       };
+      eliminatedMembersRef.current = next;
+      return next;
     });
   };
 
   // Toggle specific cube omino
   const toggleCubeOmino = (teamId: TeamId, cubeNum: number) => {
+    setTurnStarted(true);
     setEliminatedMembers((prev) => {
       const currentList = prev[teamId] || [];
       const exists = currentList.includes(cubeNum);
       if (exists) {
-        return {
+        const next = {
           ...prev,
           [teamId]: currentList.filter((n) => n !== cubeNum),
         };
+        eliminatedMembersRef.current = next;
+        return next;
       } else {
         playSound('eliminate');
-        return {
+        const next = {
           ...prev,
           [teamId]: [...currentList, cubeNum],
         };
+        eliminatedMembersRef.current = next;
+        return next;
       }
     });
   };
@@ -1668,6 +1706,7 @@ export default function FinaleSquadre_Board({
     const faceMeta = DICE_FACES_CONFIG[selectedDieFace];
     if (!faceMeta) return;
 
+    setTurnStarted(true);
     setIsResolving(true);
 
     if (isCorrect) {
@@ -1702,7 +1741,7 @@ export default function FinaleSquadre_Board({
     const animationDelay = faceMeta.type === 'double' && isCorrect ? 2000 : 1600;
 
     resolveTimerRef.current = setTimeout(() => {
-      const next = getNextTurnTeam(activeTeam);
+      const next = getNextTurnTeam(activeTeam, eliminatedMembersRef.current);
       setActiveTeam(next);
       clearDiceState();
       setIsResolving(false);
@@ -1713,9 +1752,11 @@ export default function FinaleSquadre_Board({
   const handleNextTurn = () => {
     if (resolveTimerRef.current) {
       clearTimeout(resolveTimerRef.current);
+      resolveTimerRef.current = null;
     }
     setIsResolving(false);
-    const next = getNextTurnTeam(activeTeam);
+    setTurnStarted(true);
+    const next = getNextTurnTeam(activeTeam, eliminatedMembersRef.current);
     setActiveTeam(next);
     clearDiceState();
   };
@@ -1971,9 +2012,12 @@ export default function FinaleSquadre_Board({
                   key={tId}
                   disabled={isEliminated}
                   onClick={() => {
-                    if (resolveTimerRef.current) clearTimeout(resolveTimerRef.current);
+                    if (resolveTimerRef.current) {
+                      clearTimeout(resolveTimerRef.current);
+                      resolveTimerRef.current = null;
+                    }
                     setIsResolving(false);
-                    setManuallySelected(true);
+                    setTurnStarted(true);
                     setActiveTeam(tId);
                     clearDiceState();
                   }}
@@ -2014,11 +2058,16 @@ export default function FinaleSquadre_Board({
             <button
               type="button"
               onClick={() => {
-                if (resolveTimerRef.current) clearTimeout(resolveTimerRef.current);
+                if (resolveTimerRef.current) {
+                  clearTimeout(resolveTimerRef.current);
+                  resolveTimerRef.current = null;
+                }
                 setIsResolving(false);
-                setManuallySelected(false);
+                setTurnStarted(false);
                 setDismissTrophy(false);
-                setEliminatedMembers({ 1: [], 2: [], 3: [] });
+                const emptyElim: Record<TeamId, number[]> = { 1: [], 2: [], 3: [] };
+                eliminatedMembersRef.current = emptyElim;
+                setEliminatedMembers(emptyElim);
                 setEliminatedQuestions([]);
                 clearDiceState();
                 setActiveTeam(rankingOrder[0]);

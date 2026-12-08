@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { useGameData } from './context/GameDataContext';
 import { assetUrl } from './lib/assetUrl';
 import { useSyncedState } from './hooks/useSyncedState';
+import { box2SuspenseSoundFX } from './lib/box2SuspenseSoundFX';
 
 type Direction = 'H' | 'V';
 
@@ -199,6 +200,7 @@ const CruciverbaBoard: React.FC<{ interactive?: boolean; revealAll?: boolean }> 
         setRevealedCoords(newCoords);
       } else {
         setErrorFlash(true);
+        box2SuspenseSoundFX.playErrorReveal();
         setTimeout(() => setErrorFlash(false), 500);
       }
     }

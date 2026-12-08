@@ -121,7 +121,11 @@ function IpadContent() {
     };
   }, []);
 
-  const teamNames = setupState?.punteggi?.nomiSquadre || ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
+  const [syncedTeamNames] = useSyncedState<string[] | null>('playstate_team_names', null);
+  const teamNames =
+    (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3 ? syncedTeamNames : null) ||
+    setupState?.punteggi?.nomiSquadre ||
+    ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
 
   useEffect(() => {
     const checkBooking = () => {
@@ -620,7 +624,7 @@ function IpadContent() {
   } else if (showSolutionGames && activeSlide) {
     mainContent = (
       <div className="w-full h-full flex items-center justify-center bg-black">
-        <SlideCanvas slide={activeSlide} interactive={false} revealAll={true} nadiaSetup={effectiveNadiaSetup} />
+        <SlideCanvas slide={activeSlide} interactive={false} revealAll={true} nadiaSetup={effectiveNadiaSetup} teamNames={teamNames} />
       </div>
     );
   } else {

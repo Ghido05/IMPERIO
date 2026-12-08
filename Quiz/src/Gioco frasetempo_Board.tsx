@@ -4,7 +4,7 @@ import { useSyncedState } from './hooks/useSyncedState';
 import { assetUrl, sanitizeSetupStateWithKnownAssets } from './lib/assetUrl';
 import { getPhraseLetter, isPhraseLetterToken, normalizeFraseTempoItem, parsePhraseTokens } from './lib/fraseTempoUtils';
 import { useScores } from './context/ScoreContext';
-import { playTeamBookingSound } from './lib/teamBookingSound';
+import { box2SuspenseSoundFX } from './lib/box2SuspenseSoundFX';
 
 const getBonusSlotIndex = (slideBonus: string): number => {
   if (!slideBonus) return 0;
@@ -30,11 +30,22 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
   const phrasesData = useGameData();
   const slideId = phrasesData.slideId ?? 'sandbox';
 
-  const isPresenter = typeof window !== 'undefined' && 
-    (isPresenterProp !== undefined 
-      ? isPresenterProp 
-      : (new URLSearchParams(window.location.search).get('mode') !== 'games' && 
-         new URLSearchParams(window.location.search).get('mode') !== 'scores'));
+  const isPresenter = (() => {
+    if (typeof window === 'undefined') return false;
+    const mode = new URLSearchParams(window.location.search).get('mode');
+    if (
+      mode === 'games' ||
+      mode === 'scores' ||
+      mode === 'broadcast' ||
+      mode === 'broadcast-hud' ||
+      mode === 'ipad' ||
+      mode === 'obs-remote'
+    ) {
+      return false;
+    }
+    if (isPresenterProp !== undefined) return isPresenterProp;
+    return true;
+  })();
 
   // Active phrase index from parent slide or synced state
   const defaultPhraseIndex = typeof phrasesData.currentPhraseIndex === 'number' ? phrasesData.currentPhraseIndex : 0;
@@ -58,18 +69,13 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
   const [wrongLetter, setWrongLetter] = useSyncedState<string | null>(`${phrasePrefix}_wrong_letter`, null);
   const [guessTimerEndAt, setGuessTimerEndAt] = useSyncedState<number>(`${phrasePrefix}_guess_timer_end`, 0);
   const [showError, setShowError] = useSyncedState<boolean>(`${phrasePrefix}_show_error`, false);
+  const prevShowErrorRef = useRef<boolean>(showError);
   const [showSuccess, setShowSuccess] = useSyncedState<boolean>(`${phrasePrefix}_show_success`, false);
 
   // New Synced States for steps, winning team selection and score tracking
   const [step, setStep] = useSyncedState<number>(`${phrasePrefix}_step`, 0);
   const [winningTeamIndex, setWinningTeamIndex] = useSyncedState<number | null>(`${phrasePrefix}_winning_team`, null);
   const [scoreAwarded, setScoreAwarded] = useSyncedState<boolean>(`${phrasePrefix}_score_awarded`, false);
-
-  // GESTIONE PRENOTAZIONE (Buzzer Hardware WebSerialManager + Tastiera)
-  // bookedTeam: sincronizzato con la pulsantiera fisica (reset manuale tramite WebSerialManager)
-  const [bookedTeam, setBookedTeam] = useSyncedState<number | null>(`playstate_${slideId}_booked_team`, null);
-  // activeBidder: squadra che detiene l'offerta corrente nell'asta, rimane visibile sotto l'indizio finché un'altra non si prenota o fino ad aggiudicazione con Invio
-  const [activeBidder, setActiveBidder] = useSyncedState<number | null>(`${phrasePrefix}_active_bidder`, null);
 
   // Scores context
   const { bonuses, awardBonusAndPoints } = useScores();
@@ -98,7 +104,11 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
     return () => window.removeEventListener('storage', handleStorageChange);
   }, [loadSetup]);
 
-  const teamNames: string[] = setupState?.punteggi?.nomiSquadre || ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
+  const [syncedTeamNames] = useSyncedState<string[] | null>('playstate_team_names', null);
+  const teamNames: string[] =
+    (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3 ? syncedTeamNames : null) ||
+    setupState?.punteggi?.nomiSquadre ||
+    ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
 
   // Award scores and handle bonus duplicate rules (awards 4000 extra points instead if team already has that bonus in Gioco 4)
   const awardPointsAndBonus = useCallback((t: number) => {
@@ -169,12 +179,6 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
     });
   }, [playTone]);
 
-  // Suono energico del buzzer di prenotazione squadra
-  const playBuzzerSound = useCallback(() => {
-    if (!isPresenter) return;
-    playTeamBookingSound();
-  }, [isPresenter]);
-
   // Trigger gavel strike animation when letter counter changes after lock
   useEffect(() => {
     if (auctionLocked && letterCounter < prevLetterCounter.current) {
@@ -189,13 +193,18 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
 
   const playErrorSound = useCallback(() => playTone(220, 0.4, 'square', 0.28, 90), [playTone]);
 
-  // Gestione dell'animazione di errore (reset dopo 800ms)
+  // Gestione dell'animazione di errore (reset dopo 800ms + suono X coerente su Relatore/Sandbox)
   useEffect(() => {
+    const wasError = prevShowErrorRef.current;
+    prevShowErrorRef.current = showError;
     if (showError) {
+      if (!wasError && isPresenter && interactive) {
+        box2SuspenseSoundFX.playErrorReveal();
+      }
       const timer = setTimeout(() => setShowError(false), 800);
       return () => clearTimeout(timer);
     }
-  }, [showError, setShowError]);
+  }, [showError, setShowError, isPresenter, interactive]);
 
   // Gestione dell'animazione di successo / sfondo verde (reset dopo 1000ms)
   useEffect(() => {
@@ -241,32 +250,6 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
     prevTimerDisplay.current = timerDisplay;
   }, [timerDisplay, guessTimerEndAt, playGongSound]);
 
-  // ============================================================
-  // GESTIONE PRENOTAZIONE SQUADRE (BUZZER) PER IL GIOCO 4
-  // - Si attiva SOLO dopo lo Step 5 (quando appare il tabellone frase e l'asta)
-  // - Mostra il rettangolo con il nome e colore della squadra sotto l'indizio
-  // - La pulsantiera rimane bloccata fino a reset manuale del relatore o aggiudicazione
-  // - Il rettangolo rimane visibile finché un'altra squadra si prenota o finché si preme Invio
-  // ============================================================
-  useEffect(() => {
-    // Prima dello step 5 o dopo l'aggiudicazione, non sono permesse prenotazioni
-    if (step < 5 || auctionLocked) {
-      if (bookedTeam !== null) {
-        setBookedTeam(null);
-      }
-      return;
-    }
-
-    if (bookedTeam !== null) {
-      const teamNum = Number(bookedTeam);
-      if ([1, 2, 3].includes(teamNum)) {
-        // Assegna l'offerta corrente a questa squadra
-        setActiveBidder(teamNum);
-        playBuzzerSound();
-      }
-    }
-  }, [bookedTeam, step, auctionLocked, playBuzzerSound, setActiveBidder, setBookedTeam]);
-
   const initGame = useCallback((idx: number) => {
     if (phraseList.length === 0) {
       setTargetTokens([]);
@@ -298,8 +281,6 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
     localStorage.setItem(`${phrasePrefix}_guess_timer_end`, '0');
     localStorage.setItem(`${phrasePrefix}_step`, '0');
     localStorage.setItem(`${phrasePrefix}_winning_team`, 'null');
-    localStorage.setItem(`${phrasePrefix}_active_bidder`, 'null');
-    localStorage.setItem(`playstate_${slideId}_booked_team`, 'null');
     localStorage.setItem(`${phrasePrefix}_score_awarded`, 'false');
     localStorage.setItem(`${phrasePrefix}_show_error`, 'false');
     localStorage.setItem(`${phrasePrefix}_show_success`, 'false');
@@ -321,16 +302,6 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
     }));
     window.dispatchEvent(new StorageEvent('storage', {
       key: `${phrasePrefix}_winning_team`,
-      newValue: null,
-      storageArea: localStorage
-    }));
-    window.dispatchEvent(new StorageEvent('storage', {
-      key: `${phrasePrefix}_active_bidder`,
-      newValue: null,
-      storageArea: localStorage
-    }));
-    window.dispatchEvent(new StorageEvent('storage', {
-      key: `playstate_${slideId}_booked_team`,
       newValue: null,
       storageArea: localStorage
     }));
@@ -412,8 +383,8 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
 
   const handleWrongGuess = useCallback(() => {
     if (revealed) return;
+    if (isPresenter && interactive) box2SuspenseSoundFX.resume();
     setShowError(true);
-    playErrorSound();
     setRevealed(true);
     setTokens([...targetTokens]);
     setStep(8);
@@ -445,7 +416,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
       });
       setScoreAwarded(true);
     }
-  }, [revealed, targetTokens, phrase.confermaAudio, winningTeamIndex, scoreAwarded, isPresenter, awardPointsAndBonus, setStep, setTokens, setRevealed, setShowError, playErrorSound]);
+  }, [revealed, targetTokens, phrase.confermaAudio, winningTeamIndex, scoreAwarded, isPresenter, interactive, awardPointsAndBonus, setStep, setTokens, setRevealed, setShowError]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (
@@ -475,8 +446,6 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
       setGuessTimerEndAt(0);
       setStep(0);
       setWinningTeamIndex(null);
-      setActiveBidder(null);
-      setBookedTeam(null);
       setScoreAwarded(false);
       setShowError(false);
       setShowSuccess(false);
@@ -502,24 +471,15 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
       }
     }
 
-    // Prenotazione da tastiera tramite tasti 1, 2, 3 durante lo Step 5 prima dell'aggiudicazione
+    // Step 5+: Asta a ribasso a scalare da sx verso dx (15 -> 1) con le freccette
     if (step >= 5 && !auctionLocked) {
-      if (['1', '2', '3'].includes(e.key)) {
-        const teamNum = parseInt(e.key, 10);
-        setBookedTeam(teamNum);
-        return;
-      }
-    }
-
-    // Step 5+: Movimento dell'asta con le sole freccette (senza numeri), avanti e indietro da 15 a 1
-    if (step >= 5 && !auctionLocked) {
-      // Freccia Giù o Freccia Destra: scende da 15 verso 1 (avanti lungo l'asta a ribasso)
+      // Freccia Destra o Freccia Giù: scala da 15 verso 1 (da sinistra verso destra)
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
         setAuctionValue(prev => Math.max(1, prev - 1));
         return;
       }
 
-      // Freccia Su: sale da 1 verso 15 (indietro lungo l'asta)
+      // Freccia Su: risale da 1 verso 15 (da destra verso sinistra)
       if (e.key === 'ArrowUp') {
         setAuctionValue(prev => Math.min(15, prev + 1));
         return;
@@ -534,20 +494,12 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
         return;
       }
 
-      // Invio: conferma e aggiudica l'offerta corrente
+      // Invio: blocca l'offerta corrente e apre il modale di aggiudicazione squadra per il Relatore
       if (e.key === 'Enter') {
         setAuctionLocked(true);
         setLetterCounter(auctionValue);
-
-        // Se una squadra si è prenotata durante l'asta, viene aggiudicata direttamente a lei
-        if (activeBidder !== null) {
-          setWinningTeamIndex(activeBidder - 1);
-          setStep(7); // Passa direttamente alla chiamata lettere
-          playHammerSound();
-        } else {
-          // Se nessuna squadra si è prenotata, apre il modale di scelta relatore
-          setStep(6);
-        }
+        setStep(6);
+        playHammerSound();
         return;
       }
     }
@@ -572,7 +524,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
         processLetter(key);
       }
     }
-  }, [targetTokens, phrase.lettereVisibili, revealed, auctionLocked, step, auctionValue, winningTeamIndex, activeBidder, processLetter, setTokens, setCalledLetters, setLetterCounter, setAuctionValue, setAuctionLocked, setRevealed, setWrongLetter, setGuessTimerEndAt, setStep, setWinningTeamIndex, setActiveBidder, setBookedTeam, setScoreAwarded, handleCorrectGuess, handleWrongGuess, playHammerSound]);
+  }, [targetTokens, phrase.lettereVisibili, revealed, auctionLocked, step, auctionValue, winningTeamIndex, processLetter, setTokens, setCalledLetters, setLetterCounter, setAuctionValue, setAuctionLocked, setRevealed, setWrongLetter, setGuessTimerEndAt, setStep, setWinningTeamIndex, setScoreAwarded, setShowError, setShowSuccess, handleCorrectGuess, handleWrongGuess, playHammerSound]);
 
   useEffect(() => {
     if (!interactive) return;
@@ -797,7 +749,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
         </div>
       )}
 
-      {/* Team selection modal overlay for Step 6 (Presenter/Relatore only se nessuna squadra si era prenotata) */}
+      {/* Team selection modal overlay for Step 6 (Presenter/Relatore only) */}
       {isPresenter && step === 6 && winningTeamIndex === null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md">
           <div className="bg-zinc-900 border-2 border-amber-500 rounded-3xl p-8 max-w-lg w-full text-center shadow-2xl animate-zoom-in">
@@ -814,13 +766,13 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
                   type="button"
                   onClick={() => {
                     setWinningTeamIndex(idx);
-                    setActiveBidder(idx + 1);
                     setStep(7);
+                    playHammerSound();
                   }}
-                  className={`py-4 rounded-xl text-lg font-black text-white uppercase tracking-wider border shadow-lg transition-all transform hover:scale-105 active:scale-95 cursor-pointer
-                    ${idx === 0 ? 'bg-red-700 hover:bg-red-650 border-red-500 hover:shadow-red-600/30' : ''}
-                    ${idx === 1 ? 'bg-blue-700 hover:bg-blue-650 border-blue-500 hover:shadow-blue-600/30' : ''}
-                    ${idx === 2 ? 'bg-emerald-700 hover:bg-emerald-650 border-emerald-500 hover:shadow-emerald-600/30' : ''}
+                  className={`py-4 rounded-xl text-lg font-black text-white uppercase tracking-wider border shadow-lg transition-all transform hover:scale-[1.02] active:scale-[0.97] cursor-pointer
+                    ${idx === 0 ? 'bg-red-700 hover:bg-red-600 border-red-500 hover:shadow-red-600/30' : ''}
+                    ${idx === 1 ? 'bg-blue-700 hover:bg-blue-600 border-blue-500 hover:shadow-blue-600/30' : ''}
+                    ${idx === 2 ? 'bg-emerald-700 hover:bg-emerald-600 border-emerald-500 hover:shadow-emerald-600/30' : ''}
                   `}
                 >
                   {name}
@@ -843,6 +795,21 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
             <h1 className="text-[clamp(24px,3.2vw,56px)] font-black text-yellow-400 tracking-tight uppercase drop-shadow-[0_2px_15px_rgba(234,179,8,0.4)]">
               INDOVINA LA FRASE
             </h1>
+          </div>
+        )}
+
+        {/* Banner Squadra Aggiudicataria dopo selezione Relatore */}
+        {showFraseAndAsta && winningTeamIndex !== null && (
+          <div className="text-center mb-3 animate-team-blink">
+            <span
+              className={`px-6 py-2 rounded-xl text-lg font-black uppercase tracking-wider text-white border shadow-lg inline-block
+                ${winningTeamIndex === 0 ? 'bg-red-600 border-red-400 shadow-red-900/50' : ''}
+                ${winningTeamIndex === 1 ? 'bg-blue-600 border-blue-400 shadow-blue-900/50' : ''}
+                ${winningTeamIndex === 2 ? 'bg-emerald-600 border-emerald-400 shadow-emerald-900/50' : ''}
+              `}
+            >
+              ASTA AGGIUDICATA A: {teamNames[winningTeamIndex]}
+            </span>
           </div>
         )}
 
@@ -896,12 +863,12 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
                 </div>
               </div>
             )}
-            {interactive && !revealed && (
+            {isPresenter && interactive && !revealed && (
               <div className="flex gap-4">
                 <button
                   type="button"
                   onClick={handleCorrectGuess}
-                  className="px-5 py-2 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/35 hover:text-white transition-all shadow-lg hover:shadow-emerald-900/30 cursor-pointer"
+                  className="px-5 py-2 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/35 hover:text-white transition-all shadow-lg hover:shadow-emerald-900/30 cursor-pointer active:scale-[0.97]"
                 >
                   Scopri soluzione (Vittoria) [Invio]
                 </button>
@@ -909,7 +876,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
                   <button
                     type="button"
                     onClick={handleWrongGuess}
-                    className="px-5 py-2 rounded-full text-xs font-black uppercase tracking-wider bg-red-600/20 border border-red-500/40 text-red-300 hover:bg-red-600/35 hover:text-white transition-all shadow-lg hover:shadow-red-900/30 cursor-pointer"
+                    className="px-5 py-2 rounded-full text-xs font-black uppercase tracking-wider bg-red-600/20 border border-red-500/40 text-red-300 hover:bg-red-600/35 hover:text-white transition-all shadow-lg hover:shadow-red-900/30 cursor-pointer active:scale-[0.97]"
                   >
                     Errore ( \ )
                   </button>
@@ -931,19 +898,14 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
                 return (
                   <button
                     key={stepNum}
-                    disabled={!interactive || auctionLocked || !showFraseAndAsta}
+                    disabled={!isPresenter || !interactive || auctionLocked || !showFraseAndAsta}
                     onClick={() => {
-                      if (!interactive || auctionLocked || !showFraseAndAsta) return;
+                      if (!isPresenter || !interactive || auctionLocked || !showFraseAndAsta) return;
                       setAuctionValue(stepNum);
                       setLetterCounter(stepNum);
                       setAuctionLocked(true);
-                      if (activeBidder !== null) {
-                        setWinningTeamIndex(activeBidder - 1);
-                        setStep(7);
-                        playHammerSound();
-                      } else {
-                        setStep(6);
-                      }
+                      setStep(6);
+                      playHammerSound();
                     }}
                     className={`relative py-3 rounded-xl border flex flex-col items-center justify-center transition-all duration-300 select-none cursor-pointer
                       ${isWinningBid
@@ -1073,9 +1035,9 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
 
         {/* Clue Box (visible if step >= 4 or revealAll) */}
         {showIndizio && (
-          <div className="flex flex-col items-center gap-2 mt-2">
+          <div className="flex flex-col items-center gap-4 mt-2">
             {/* Clue Box */}
-            <div className="bg-zinc-950/90 border-2 border-amber-500/50 rounded-2xl px-8 py-4 shadow-2xl backdrop-blur-md text-center max-w-[800px] animate-fade-in mb-1">
+            <div className="bg-zinc-950/90 border-2 border-amber-500/50 rounded-2xl px-8 py-4 shadow-2xl backdrop-blur-md text-center max-w-[800px] animate-fade-in mb-2">
               <span className="text-[10px] font-black uppercase tracking-[0.25em] text-amber-500 mb-1 block">
                 INDIZIO MISTERIOSO
               </span>
@@ -1083,36 +1045,6 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
                 {phrase.indizio || 'Nessun indizio inserito'}
               </p>
             </div>
-
-            {/* Rettangolo Prenotazione Squadra (Posizionato sotto la frase indizio, attivo dallo Step 5) */}
-            {step >= 5 && activeBidder !== null && (
-              <div className="flex flex-col items-center animate-zoom-in my-1">
-                <div
-                  className={`px-8 py-3 rounded-2xl border-3 flex items-center gap-4 shadow-2xl transition-all duration-300 backdrop-blur-md
-                    ${activeBidder === 1
-                      ? 'bg-gradient-to-r from-red-600 via-rose-600 to-red-700 border-red-400 shadow-[0_0_40px_rgba(239,68,68,0.75)] text-white'
-                      : activeBidder === 2
-                        ? 'bg-gradient-to-r from-blue-600 via-cyan-600 to-blue-700 border-blue-400 shadow-[0_0_40px_rgba(59,130,246,0.75)] text-white'
-                        : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 border-emerald-400 shadow-[0_0_40px_rgba(16,185,129,0.75)] text-white'
-                    }`}
-                >
-                  <span className="w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_10px_white] animate-ping" />
-                  <div className="flex flex-col items-center">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-white/80">
-                      {auctionLocked ? 'Asta Aggiudicata a:' : 'Squadra Prenotata:'}
-                    </span>
-                    <span className="text-2xl sm:text-3xl font-black uppercase tracking-wider drop-shadow-lg">
-                      {teamNames[activeBidder - 1] || `SQUADRA ${activeBidder}`}
-                    </span>
-                  </div>
-                  {!auctionLocked && (
-                    <span className="ml-2 px-3 py-1 rounded-xl bg-black/40 border border-white/20 text-xs font-black uppercase tracking-wider text-amber-300">
-                      Offerta: {auctionValue} Lettere
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
           </div>
         )}
 

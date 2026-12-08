@@ -24,12 +24,39 @@ import WebSerialManager from '../components/WebSerialManager';
 import { sendSerialReset } from '../lib/webSerial';
 import { sanitizeSetupStateWithKnownAssets, assetUrl } from '../lib/assetUrl';
 import { playTeamBookingSound } from '../lib/teamBookingSound';
+import { box2SuspenseSoundFX } from '../lib/box2SuspenseSoundFX';
 import {
   PASSWORD_STARTER_IDX_KEY,
   PASSWORD_STARTER_LOCKED_KEY,
   getPasswordBox3StarterIdx,
   getPasswordTurnSequence,
 } from '../lib/passwordUtils';
+
+function syncLocalStorageKeyNow(key: string, value: unknown) {
+  const stringified = JSON.stringify(value);
+  localStorage.setItem(key, stringified);
+  window.dispatchEvent(new CustomEvent('local-storage-update', {
+    detail: { key, value: stringified }
+  }));
+}
+
+function clearNadiaStorageNow() {
+  syncLocalStorageKeyNow('playstate_nadia_active', false);
+  syncLocalStorageKeyNow('playstate_nadia_question_id', '');
+  syncLocalStorageKeyNow('playstate_nadia_step', 0);
+  syncLocalStorageKeyNow('playstate_nadia_solution_shown', false);
+  syncLocalStorageKeyNow('playstate_nadia_booked_team', null);
+  syncLocalStorageKeyNow('playstate_nadia_assigned_team', null);
+  syncLocalStorageKeyNow('playstate_nadia_excluded_teams', []);
+  syncLocalStorageKeyNow('playstate_nadia_eliminated_options', []);
+}
+
+function blurFocusedButton() {
+  const el = document.activeElement as HTMLElement | null;
+  if (el && el.tagName === 'BUTTON') {
+    el.blur();
+  }
+}
 
 export function getSlideForBoxQuestion(
   setupState: QuizSetupState,
@@ -633,6 +660,9 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
         const mancheVal = parseInt(stored);
         setPasswordManche(mancheVal);
         if (activeBox === 3 && activeQuestion > 0 && activeQuestion !== mancheVal + 1) {
+          if (localStorage.getItem('playstate_nadia_active') === 'true') {
+            clearNadiaStorageNow();
+          }
           setActiveQuestion(mancheVal + 1);
         }
       }
@@ -799,8 +829,20 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
       if (loaded) {
         const sanitized = sanitizeSetupStateWithKnownAssets(loaded);
         setSetupState(sanitized);
+        const loadedTeamNames = sanitized.punteggi?.nomiSquadre;
+        if (Array.isArray(loadedTeamNames) && loadedTeamNames.length === 3) {
+          syncLocalStorageKeyNow('playstate_team_names', loadedTeamNames);
+        }
+        try {
+          localStorage.setItem('imperio_quiz_setup_config_v1', JSON.stringify(sanitized));
+        } catch {
+          // LocalStorage può superare la quota se ci sono asset grandi: i nomi squadra sono comunque sincronizzati via playstate_team_names
+        }
         if (isElectron && (window as any).electron?.broadcastState) {
-          (window as any).electron.broadcastState({ setupStateUpdate: sanitized });
+          (window as any).electron.broadcastState({
+            setupStateUpdate: sanitized,
+            teamNames: loadedTeamNames,
+          });
           const currentScoresRaw = localStorage.getItem('imperio_quiz_scores');
           if (currentScoresRaw) {
             (window as any).electron.broadcastState({
@@ -844,21 +886,23 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
 
   // Broadcast current active slide to GamesView (Public screen)
   useEffect(() => {
+    const currentTeamNames = setupState.punteggi?.nomiSquadre || ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
+    syncLocalStorageKeyNow('playstate_team_names', currentTeamNames);
     const isElectron = (window as any).electron !== undefined;
     if (isElectron) {
       (window as any).electron.broadcastState({
         activeSlideId: activeSlide.id,
         activeSlide,
         nadiaSetup: setupState.nadia,
+        teamNames: currentTeamNames,
       });
     }
-  }, [activeSlide, activeBox, activeQuestion]);
+  }, [activeSlide, activeBox, activeQuestion, setupState.punteggi?.nomiSquadre, setupState.nadia]);
 
 
 
   // Stati per Mille e una Nadia
-  const [nadiaActive, setNadiaActive] = useSyncedState<boolean>('playstate_nadia_active', false);
-  const [, setNadiaQuestionId] = useSyncedState<string>('playstate_nadia_question_id', '');
+  const [nadiaActive] = useSyncedState<boolean>('playstate_nadia_active', false);
   const [nadiaStep, setNadiaStep] = useSyncedState<number>('playstate_nadia_step', 0);
   const [nadiaSolutionShown, setNadiaSolutionShown] = useSyncedState<boolean>('playstate_nadia_solution_shown', false);
   const [nadiaBookedTeam, setNadiaBookedTeam] = useSyncedState<number | null>('playstate_nadia_booked_team', null);
@@ -884,6 +928,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
   );
 
   const triggerNadiaError = () => {
+    box2SuspenseSoundFX.resume();
     const timestamp = Date.now();
     setNadiaErrorTrigger(timestamp);
   };
@@ -1148,47 +1193,23 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
 
   const handleTriggerNadia = () => {
     if (!nadiaQuestionForCurrentSlot) return;
+    blurFocusedButton();
     const qId = nadiaQuestionForCurrentSlot.id;
     const orderKey = `playstate_nadia_order_${qId}`;
 
     // Usa l'ordine fisso configurato nel Setup (o fallback deterministico stabile)
     const order = getNadiaQuestionOrder(nadiaQuestionForCurrentSlot);
-    const serializedOrder = JSON.stringify(order);
-    localStorage.setItem(orderKey, serializedOrder);
-    window.dispatchEvent(new CustomEvent('local-storage-update', {
-      detail: { key: orderKey, value: serializedOrder }
-    }));
-    if ((window as any).electron?.broadcastState) {
-      (window as any).electron.broadcastState({
-        localStorageUpdate: { key: orderKey, value: serializedOrder }
-      });
-    }
+    syncLocalStorageKeyNow(orderKey, order);
 
-    setNadiaQuestionId(qId);
-    setNadiaStep(0);
-    setNadiaSolutionShown(false);
-    setNadiaBookedTeam(null);
-    setNadiaAssignedTeam(null);
-    setNadiaActive(true);
-    // Clear eliminated options
-    localStorage.removeItem('playstate_nadia_eliminated_options');
-    window.dispatchEvent(new CustomEvent('local-storage-update', {
-      detail: { key: 'playstate_nadia_eliminated_options', value: '[]' }
-    }));
-    // Clear excluded teams
-    localStorage.removeItem('playstate_nadia_excluded_teams');
-    window.dispatchEvent(new CustomEvent('local-storage-update', {
-      detail: { key: 'playstate_nadia_excluded_teams', value: '[]' }
-    }));
-
-    if ((window as any).electron?.broadcastState) {
-      (window as any).electron.broadcastState({
-        localStorageUpdate: { key: 'playstate_nadia_eliminated_options', value: '[]' }
-      });
-      (window as any).electron.broadcastState({
-        localStorageUpdate: { key: 'playstate_nadia_excluded_teams', value: '[]' }
-      });
-    }
+    // Sincronizzazione atomica e immediata: prima i dati della domanda, poi l'attivazione overlay
+    syncLocalStorageKeyNow('playstate_nadia_question_id', qId);
+    syncLocalStorageKeyNow('playstate_nadia_step', 0);
+    syncLocalStorageKeyNow('playstate_nadia_solution_shown', false);
+    syncLocalStorageKeyNow('playstate_nadia_booked_team', null);
+    syncLocalStorageKeyNow('playstate_nadia_assigned_team', null);
+    syncLocalStorageKeyNow('playstate_nadia_eliminated_options', []);
+    syncLocalStorageKeyNow('playstate_nadia_excluded_teams', []);
+    syncLocalStorageKeyNow('playstate_nadia_active', true);
 
     sendSerialReset();
     playNadiaJingle();
@@ -1227,14 +1248,11 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
   };
 
   const handleCloseNadia = useCallback(() => {
+    blurFocusedButton();
     stopNadiaAudio();
-    setNadiaActive(false);
-    setNadiaStep(0);
-    setNadiaSolutionShown(false);
-    setNadiaBookedTeam(null);
-    setNadiaAssignedTeam(null);
+    clearNadiaStorageNow();
     sendSerialReset();
-  }, [stopNadiaAudio, setNadiaActive, setNadiaStep, setNadiaSolutionShown, setNadiaBookedTeam, setNadiaAssignedTeam, sendSerialReset]);
+  }, [stopNadiaAudio]);
 
   // Scorciatoie da tastiera per Nadia
   useEffect(() => {
@@ -1273,8 +1291,8 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
             setNadiaStep(nadiaStep - 1);
           }
         } else if (e.key === 'Enter') {
+          e.preventDefault();
           if (nadiaBookedTeam !== null && nadiaAssignedTeam === null) {
-            e.preventDefault();
             handleAssignNadiaPoints(nadiaBookedTeam);
           } else {
             setNadiaSolutionShown((prev) => !prev);
@@ -1318,7 +1336,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     if (prevSlotRef.current.box !== activeBox || prevSlotRef.current.q !== activeQuestion) {
       prevSlotRef.current = { box: activeBox, q: activeQuestion };
       stopNadiaAudio();
-      if (nadiaActive) {
+      if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
         handleCloseNadia();
       }
     }
@@ -1332,10 +1350,12 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
   const maxQuestionsForBox = activeBox === 0 ? 7 : activeBox === 1 ? numBox1Questions : activeBox === 2 ? numBox2Questions : activeBox === 3 ? 3 : activeBox === 4 ? numBox4Questions : 1;
 
   const handleNext = () => {
-    sendSerialReset();
-    stopNadiaAudio();
-    if (nadiaActive) {
+    blurFocusedButton();
+    if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
       handleCloseNadia();
+    } else {
+      stopNadiaAudio();
+      sendSerialReset();
     }
     if (activeBox === 0) {
       if (activeQuestion < 7) {
@@ -1378,10 +1398,12 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
   };
 
   const handlePrev = () => {
-    sendSerialReset();
-    stopNadiaAudio();
-    if (nadiaActive) {
+    blurFocusedButton();
+    if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
       handleCloseNadia();
+    } else {
+      stopNadiaAudio();
+      sendSerialReset();
     }
     if (activeBox === 0) {
       if (activeQuestion > 1) {
@@ -1419,13 +1441,16 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
   useEffect(() => {
     const handleAdvanceEvent = () => {
       if (activeQuestion === 0) {
+        if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
+          handleCloseNadia();
+        }
         setActiveQuestion(1);
         setIsBox1Transitioning(false);
       }
     };
     window.addEventListener('imperio-advance-to-q1', handleAdvanceEvent);
     return () => window.removeEventListener('imperio-advance-to-q1', handleAdvanceEvent);
-  }, [activeQuestion, setIsBox1Transitioning]);
+  }, [activeQuestion, nadiaActive, handleCloseNadia, setIsBox1Transitioning]);
 
   return (
     <div className="flex flex-col h-screen w-full bg-[#121214] text-white overflow-hidden font-sans">
@@ -1534,10 +1559,12 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                 key={boxNum}
                 type="button"
                 onClick={() => {
-                  sendSerialReset();
-                  stopNadiaAudio();
-                  if (nadiaActive) {
+                  blurFocusedButton();
+                  if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
                     handleCloseNadia();
+                  } else {
+                    stopNadiaAudio();
+                    sendSerialReset();
                   }
                   setActiveBox(boxNum);
                   setActiveQuestion(boxNum === 0 ? 1 : 0);
@@ -1577,10 +1604,12 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                       key={item.q}
                       type="button"
                       onClick={() => {
-                        sendSerialReset();
-                        stopNadiaAudio();
-                        if (nadiaActive) {
+                        blurFocusedButton();
+                        if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
                           handleCloseNadia();
+                        } else {
+                          stopNadiaAudio();
+                          sendSerialReset();
                         }
                         setActiveQuestion(item.q);
                       }}
@@ -1602,10 +1631,12 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      sendSerialReset();
-                      stopNadiaAudio();
-                      if (nadiaActive) {
+                      blurFocusedButton();
+                      if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
                         handleCloseNadia();
+                      } else {
+                        stopNadiaAudio();
+                        sendSerialReset();
                       }
                       setActiveQuestion(0);
                     }}
@@ -1623,10 +1654,12 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                       key={idx}
                       type="button"
                       onClick={() => {
-                        sendSerialReset();
-                        stopNadiaAudio();
-                        if (nadiaActive) {
+                        blurFocusedButton();
+                        if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
                           handleCloseNadia();
+                        } else {
+                          stopNadiaAudio();
+                          sendSerialReset();
                         }
                         setActivePhraseIndex(idx);
                         setActiveQuestion(idx + 1);
@@ -1649,10 +1682,12 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      sendSerialReset();
-                      stopNadiaAudio();
-                      if (nadiaActive) {
+                      blurFocusedButton();
+                      if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
                         handleCloseNadia();
+                      } else {
+                        stopNadiaAudio();
+                        sendSerialReset();
                       }
                       setActiveQuestion(0);
                     }}
@@ -1670,10 +1705,12 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                       key={qNum}
                       type="button"
                       onClick={() => {
-                        sendSerialReset();
-                        stopNadiaAudio();
-                        if (nadiaActive) {
+                        blurFocusedButton();
+                        if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
                           handleCloseNadia();
+                        } else {
+                          stopNadiaAudio();
+                          sendSerialReset();
                         }
                         setActiveQuestion(qNum);
                       }}
@@ -1746,7 +1783,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
               onToggleMaximize={() => setMaximizedPanel(maximizedPanel === 'left' ? 'none' : 'left')}
               isMaximized={maximizedPanel === 'left'}
               footer={
-                nadiaQuestionForCurrentSlot ? (
+                (nadiaActive || nadiaQuestionForCurrentSlot) ? (
                   !nadiaActive ? (
                     <div className="flex items-center gap-3">
                       <button
@@ -1937,6 +1974,8 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                 interactive
                 viewportMode="none"
                 nadiaSetup={setupState.nadia}
+                nadiaActiveOverride={nadiaActive}
+                teamNames={teamNames}
                 isPresenter={true}
                 onNadiaOptionClick={handleNadiaOptionClick}
               />
@@ -2087,8 +2126,8 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                       <kbd className="px-2 py-0.5 bg-neutral-800 text-white rounded border border-neutral-700 text-xs font-mono font-bold shrink-0">\</kbd>
                     </li>
                     <li className="flex items-start justify-between gap-4">
-                      <span>Imposta offerta asta / Frecce</span>
-                      <kbd className="px-2 py-0.5 bg-neutral-800 text-white rounded border border-neutral-700 text-xs font-mono font-bold shrink-0">0 - 9 / ▲▼</kbd>
+                      <span>Scorri asta da sx a dx (15 → 1) / Aggiudica</span>
+                      <kbd className="px-2 py-0.5 bg-neutral-800 text-white rounded border border-neutral-700 text-xs font-mono font-bold shrink-0">◀ ▶ / Invio</kbd>
                     </li>
                     <li className="flex items-start justify-between gap-4">
                       <span>Resetta frase corrente</span>

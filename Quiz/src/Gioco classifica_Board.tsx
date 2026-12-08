@@ -42,6 +42,7 @@ const ClassificaBoard = ({
   
   // ── Segnalazione Errore Risposta con X centrale a schermo ───────────────────
   const [showError, setShowError] = useSyncedState<boolean>(`playstate_${slideId}_show_error`, false);
+  const prevShowErrorRef = useRef<boolean>(showError);
 
   // ── Cronometro sincronizzato (stile Box 4) — Manche Immagine ────────────────
   // Parte per la squadra di turno dopo che la risposta della lista è stata rivelata (7 secondi)
@@ -52,9 +53,10 @@ const ClassificaBoard = ({
   const gongPlayedForRef = useRef<number>(0);
 
   // Nomi squadre sincronizzati da setup
-  const [teamNames] = useState<string[]>(() => {
+  const [syncedTeamNames] = useSyncedState<string[] | null>('playstate_team_names', null);
+  const [fallbackTeamNames] = useState<string[]>(() => {
     try {
-      const raw = localStorage.getItem('imperio_quiz_setup');
+      const raw = localStorage.getItem('imperio_quiz_setup_config_v1') || localStorage.getItem('imperio_quiz_setup');
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed?.punteggi?.nomiSquadre && Array.isArray(parsed.punteggi.nomiSquadre)) {
@@ -64,6 +66,9 @@ const ClassificaBoard = ({
     } catch {}
     return ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
   });
+  const teamNames =
+    (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3 ? syncedTeamNames : null) ||
+    fallbackTeamNames;
   
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
 
@@ -72,7 +77,7 @@ const ClassificaBoard = ({
     if (!interactive) return false;
     const mode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mode') : null;
     const isSandbox = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('sandbox') === 'true' : false;
-    if (mode === 'games' || mode === 'scores') return false;
+    if (mode === 'games' || mode === 'scores' || mode === 'broadcast' || mode === 'broadcast-hud' || mode === 'ipad' || mode === 'obs-remote') return false;
     return isPresenter || mode === 'presenter' || isSandbox || !mode;
   }, [interactive, isPresenter]);
 
@@ -90,7 +95,7 @@ const ClassificaBoard = ({
         audioRef.current = null;
       }
     };
-  }, []);
+  }, [interactive, gameData.audio]);
 
   // Controlla se tutti gli indizi da 1 a 10 sono stati svelati
   const isGameComplete = revealAll || Array.from({ length: 10 }, (_, i) => i + 1).every(i => revealed[i]);
@@ -342,20 +347,24 @@ const ClassificaBoard = ({
   // Errore quando viene tentata la risposta (Grande X Rossa a schermo, senza scalinata)
   const triggerAnswerError = useCallback(() => {
     if (activeSuspense) return; // Non sovrapporre se la scalinata è già in corso
+    if (shouldPlayAudio) box2SuspenseSoundFX.resume();
     setTimerEndAt(0);
     setShowError(true);
     setTurnOffset(prev => prev + 1);
-    box2SuspenseSoundFX.playErrorReveal();
-  }, [activeSuspense, setTimerEndAt, setShowError, setTurnOffset]);
+  }, [activeSuspense, shouldPlayAudio, setTimerEndAt, setShowError, setTurnOffset]);
 
-  // Gestione spegnimento automatico errore X dopo 900ms
+  // Gestione spegnimento automatico errore X dopo 900ms (e suono singolo su transizione false -> true)
   useEffect(() => {
+    const wasError = prevShowErrorRef.current;
+    prevShowErrorRef.current = showError;
     if (showError) {
-      box2SuspenseSoundFX.playErrorReveal();
+      if (!wasError && shouldPlayAudio) {
+        box2SuspenseSoundFX.playErrorReveal();
+      }
       const timer = setTimeout(() => setShowError(false), 900);
       return () => clearTimeout(timer);
     }
-  }, [showError, setShowError]);
+  }, [showError, setShowError, shouldPlayAudio]);
 
   const isPublicScreen = React.useMemo(() => {
     if (typeof window === 'undefined') return false;

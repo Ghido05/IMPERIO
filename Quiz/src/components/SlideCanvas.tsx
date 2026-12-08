@@ -21,6 +21,8 @@ interface SlideCanvasProps {
   viewportMode?: StageMode | 'none';
   revealAll?: boolean;
   nadiaSetup?: NadiaSetup;
+  nadiaActiveOverride?: boolean;
+  teamNames?: string[];
   isPresenter?: boolean;
   onNadiaOptionClick?: (origIdx: number, isCorrect: boolean) => void;
 }
@@ -34,6 +36,8 @@ export default function SlideCanvas({
   viewportMode = 'fit',
   revealAll = false,
   nadiaSetup,
+  nadiaActiveOverride,
+  teamNames,
   isPresenter = false,
   onNadiaOptionClick,
 }: SlideCanvasProps) {
@@ -48,7 +52,8 @@ export default function SlideCanvas({
   });
 
   // Stati sincronizzati per Mille e una Nadia
-  const [nadiaActive] = useSyncedState<boolean>('playstate_nadia_active', false);
+  const [syncedNadiaActive] = useSyncedState<boolean>('playstate_nadia_active', false);
+  const nadiaActive = nadiaActiveOverride !== undefined ? nadiaActiveOverride : syncedNadiaActive;
   const [nadiaQuestionId] = useSyncedState<string>('playstate_nadia_question_id', '');
   const [nadiaSolutionShown] = useSyncedState<boolean>('playstate_nadia_solution_shown', false);
   const [nadiaBookedTeam, setNadiaBookedTeam] = useSyncedState<number | null>('playstate_nadia_booked_team', null);
@@ -58,19 +63,17 @@ export default function SlideCanvas({
     `playstate_nadia_order_${nadiaQuestionId}`,
     [0, 1, 2]
   );
-
+  const [syncedTeamNames] = useSyncedState<string[] | null>('playstate_team_names', null);
 
   useEffect(() => {
     const readSetup = () => {
-      if (!nadiaSetup) {
-        try {
-          const saved = localStorage.getItem('imperio_quiz_setup_config_v1');
-          if (saved) {
-            setLocalSetup(JSON.parse(saved));
-          }
-        } catch (e) {
-          console.error('Errore lettura setup in SlideCanvas:', e);
+      try {
+        const saved = localStorage.getItem('imperio_quiz_setup_config_v1');
+        if (saved) {
+          setLocalSetup(JSON.parse(saved));
         }
+      } catch (e) {
+        console.error('Errore lettura setup in SlideCanvas:', e);
       }
     };
 
@@ -81,7 +84,16 @@ export default function SlideCanvas({
       window.removeEventListener('storage', readSetup);
       window.removeEventListener('local-storage-update', readSetup);
     };
-  }, [nadiaSetup]);
+  }, []);
+
+  const effectiveTeamNames = useMemo<string[]>(() => {
+    if (Array.isArray(teamNames) && teamNames.length === 3) return teamNames;
+    if (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3) return syncedTeamNames;
+    if (Array.isArray(localSetup?.punteggi?.nomiSquadre) && localSetup.punteggi.nomiSquadre.length === 3) {
+      return localSetup.punteggi.nomiSquadre;
+    }
+    return ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
+  }, [teamNames, syncedTeamNames, localSetup]);
 
   const effectiveNadiaSetup = useMemo<NadiaSetup | null>(() => {
     if (nadiaSetup) return nadiaSetup;
@@ -183,7 +195,7 @@ export default function SlideCanvas({
             isPresenter={isPresenter}
             bookedTeam={nadiaBookedTeam}
             assignedTeam={nadiaAssignedTeam}
-            teamNames={localSetup?.punteggi?.nomiSquadre || ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3']}
+            teamNames={effectiveTeamNames}
             onCancelBooking={() => {
               const teamToExcl = nadiaBookedTeam;
               setNadiaErrorTrigger(Date.now());

@@ -413,20 +413,8 @@ export function computeIsBuzzerActiveFromStorage(): boolean {
       return isEmptyStorageVal(booked) && isEmptyStorageVal(assigned);
     }
 
-    if (activeBox === 2 || activeBox === 3) {
+    if (activeBox === 2 || activeBox === 3 || activeBox === 4) {
       return false;
-    }
-
-    if (activeBox === 4) {
-      if (activeQuestion < 1) return false;
-      const slideId = `box4_q${activeQuestion}`;
-      const pIdx = Math.max(0, activeQuestion - 1);
-      const prefix = `playstate_${slideId}_p${pIdx}`;
-      const step = parseInt(localStorage.getItem(`${prefix}_step`) || '0', 10);
-      const auctionLocked = localStorage.getItem(`${prefix}_auction_locked`) === 'true';
-      const revealed = localStorage.getItem(`${prefix}_revealed`) === 'true';
-      const booked = localStorage.getItem(`playstate_${slideId}_booked_team`);
-      return step >= 5 && !auctionLocked && !revealed && isEmptyStorageVal(booked);
     }
 
     if (activeBox === 5) {

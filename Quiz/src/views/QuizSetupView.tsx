@@ -1793,6 +1793,15 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       } catch (e) {
         console.warn('LocalStorage limit reached, saved safely to IndexedDB:', e);
       }
+      if (Array.isArray(cleanState.punteggi?.nomiSquadre) && cleanState.punteggi.nomiSquadre.length === 3) {
+        try {
+          const serializedNames = JSON.stringify(cleanState.punteggi.nomiSquadre);
+          localStorage.setItem('playstate_team_names', serializedNames);
+          window.dispatchEvent(new CustomEvent('local-storage-update', {
+            detail: { key: 'playstate_team_names', value: serializedNames },
+          }));
+        } catch {}
+      }
 
       const isElectron = (window as any).electron !== undefined;
       if (isElectron) {

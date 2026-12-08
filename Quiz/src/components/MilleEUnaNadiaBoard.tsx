@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { assetUrl } from '../lib/assetUrl';
 import type { NadiaQuestionItem, NadiaSetup } from '../views/QuizSetupView';
 import { useSyncedState } from '../hooks/useSyncedState';
+import { box2SuspenseSoundFX } from '../lib/box2SuspenseSoundFX';
 
 interface MilleEUnaNadiaBoardProps {
   nadiaSetup: NadiaSetup;
@@ -39,15 +40,18 @@ export default function MilleEUnaNadiaBoard({
   const showOptionB = nadiaStep >= 3 || solutionShown;
   const showOptionC = nadiaStep >= 4 || solutionShown;
 
-  // Trigger animazione di errore (X rossa + scossa a schermo)
+  // Trigger animazione di errore (X rossa + scossa a schermo + suono errore)
   useEffect(() => {
     if (errorTrigger && errorTrigger !== lastErrorRef.current) {
       lastErrorRef.current = errorTrigger;
       setShowError(true);
+      if (isPresenter) {
+        box2SuspenseSoundFX.playErrorReveal();
+      }
       const timer = setTimeout(() => setShowError(false), 800);
       return () => clearTimeout(timer);
     }
-  }, [errorTrigger]);
+  }, [errorTrigger, isPresenter]);
 
   // Le 3 opzioni originali: [0: corretta, 1: risposta2, 2: risposta3]
   const rawOptions = [

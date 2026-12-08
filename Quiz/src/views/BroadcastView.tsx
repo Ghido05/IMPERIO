@@ -82,6 +82,7 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
   const [nadiaBookedTeam] = useSyncedState<number | null>('playstate_nadia_booked_team', null);
   const [nadiaExcludedTeams] = useSyncedState<number[]>('playstate_nadia_excluded_teams', []);
   const [nadiaAssignedTeam] = useSyncedState<number | null>('playstate_nadia_assigned_team', null);
+  const [syncedTeamNames] = useSyncedState<string[] | null>('playstate_team_names', null);
 
   // Stato turno Box 3 (Password) letto da localStorage reattivamente
   const [passwordActiveTeamIdx, setPasswordActiveTeamIdx] = useState<number | null>(null);
@@ -368,7 +369,10 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
     };
   }, [activeBox, activeQuestion, scores]);
 
-  const teamNames = setup?.punteggi?.nomiSquadre || ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
+  const teamNames =
+    (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3 ? syncedTeamNames : null) ||
+    setup?.punteggi?.nomiSquadre ||
+    ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
   const customBonusIcons: string[] | undefined = setup?.punteggi?.iconeBonus;
   const teams = useMemo(() => getBroadcastTeamVisuals(teamNames), [teamNames]);
 
@@ -712,6 +716,7 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
                   >
                     <SlideCanvas
                       nadiaSetup={nadiaSetup}
+                      teamNames={teamNames}
                       slide={
                         activeSlide.type === 'password_prescelti'
                           ? { ...activeSlide, type: 'password_squadre' }

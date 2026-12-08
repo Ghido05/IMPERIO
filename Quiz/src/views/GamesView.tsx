@@ -10,15 +10,21 @@ const BUZZER_SLIDE_TYPES = new Set<SlideType>([
   'prova_pulsantiera',
   'img',
   'music',
-  'gioco_frase_tempo',
   'finale_squadre',
 ]);
 
 export default function GamesView() {
   const [activeSlide, setActiveSlide] = useState<Slide | null>(null);
   const [nadiaSetup, setNadiaSetup] = useState<any>(null);
+  const [broadcastTeamNames, setBroadcastTeamNames] = useState<string[] | null>(null);
+  const [syncedTeamNames] = useSyncedState<string[] | null>('playstate_team_names', null);
   const isBuzzerActive = useBuzzerActive();
   const [nadiaActive] = useSyncedState<boolean>('playstate_nadia_active', false);
+
+  const effectiveTeamNames =
+    (Array.isArray(broadcastTeamNames) && broadcastTeamNames.length === 3 ? broadcastTeamNames : null) ||
+    (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3 ? syncedTeamNames : null) ||
+    undefined;
 
   const showBuzzerBadge = Boolean(
     nadiaActive || (activeSlide && BUZZER_SLIDE_TYPES.has(activeSlide.type))
@@ -27,7 +33,7 @@ export default function GamesView() {
   useEffect(() => {
     const isElectron = (window as any).electron !== undefined;
     if (isElectron) {
-      const unsubscribe = (window as any).electron.onStateUpdate((state: { activeSlide?: Slide | null, setupStateUpdate?: any, nadiaSetup?: any }) => {
+      const unsubscribe = (window as any).electron.onStateUpdate((state: { activeSlide?: Slide | null, setupStateUpdate?: any, nadiaSetup?: any, teamNames?: string[] }) => {
         if (state.activeSlide !== undefined) {
           setActiveSlide(state.activeSlide);
         }
@@ -35,6 +41,11 @@ export default function GamesView() {
           setNadiaSetup(state.nadiaSetup);
         } else if (state.setupStateUpdate?.nadia) {
           setNadiaSetup(state.setupStateUpdate.nadia);
+        }
+        if (Array.isArray(state.teamNames) && state.teamNames.length === 3) {
+          setBroadcastTeamNames(state.teamNames);
+        } else if (Array.isArray(state.setupStateUpdate?.punteggi?.nomiSquadre) && state.setupStateUpdate.punteggi.nomiSquadre.length === 3) {
+          setBroadcastTeamNames(state.setupStateUpdate.punteggi.nomiSquadre);
         }
       });
       return unsubscribe;
@@ -56,6 +67,7 @@ export default function GamesView() {
         {activeSlide ? (
           <SlideCanvas
             nadiaSetup={nadiaSetup}
+            teamNames={effectiveTeamNames}
             slide={
               activeSlide.type === 'password_prescelti'
                 ? { ...activeSlide, type: 'password_squadre' }

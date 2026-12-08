@@ -6,6 +6,7 @@ import { useScores } from './context/ScoreContext';
 import { sendSerialReset } from './lib/webSerial';
 import AutoFitText from './components/AutoFitText';
 import { playTeamBookingSound } from './lib/teamBookingSound';
+import { box2SuspenseSoundFX } from './lib/box2SuspenseSoundFX';
 
 // ============================================================================
 // Gioco 2 - IMMAGINE: Logica a Step con Rivelazione Griglia e Indizi
@@ -19,14 +20,19 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
 
   const [step, setStep] = useSyncedState(`playstate_${slideId}_step`, 0);
   const [isAutoAdvancing, setIsAutoAdvancing] = useSyncedState(`playstate_${slideId}_auto`, false);
-  const [showError, setShowError] = useState(false);
+  const [showError, setShowError] = useSyncedState<boolean>(`playstate_${slideId}_show_error`, false);
+  const prevShowErrorRef = useRef<boolean>(showError);
   const lastKeyTimeRef = useRef<number>(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastPlayedStepRef = useRef<number>(step);
   const [assetRefresh, setAssetRefresh] = useState(0);
 
   const { addScore } = useScores();
-  const [teamNames, setTeamNames] = useState<string[]>(['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3']);
+  const [syncedTeamNames] = useSyncedState<string[] | null>('playstate_team_names', null);
+  const [fallbackTeamNames, setFallbackTeamNames] = useState<string[]>(['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3']);
+  const teamNames =
+    (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3 ? syncedTeamNames : null) ||
+    fallbackTeamNames;
 
   useEffect(() => {
     const saved = localStorage.getItem('imperio_quiz_setup_config_v1');
@@ -34,7 +40,7 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
       try {
         const parsed = JSON.parse(saved);
         if (parsed?.punteggi?.nomiSquadre) {
-          setTeamNames(parsed.punteggi.nomiSquadre);
+          setFallbackTeamNames(parsed.punteggi.nomiSquadre);
         }
       } catch {}
     }
@@ -51,8 +57,9 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
     if (params.get('sandbox') === 'true') return true;
-    if (params.get('mode') === 'games' || params.get('mode') === 'scores') return false;
-    return isPresenter || params.get('mode') === 'presenter' || !params.get('mode');
+    const mode = params.get('mode');
+    if (mode === 'games' || mode === 'scores' || mode === 'broadcast' || mode === 'broadcast-hud' || mode === 'ipad' || mode === 'obs-remote') return false;
+    return isPresenter || mode === 'presenter' || !mode;
   }, [isPresenter]);
 
   const canPlayAudio = interactive && isPresenterMode;
@@ -95,6 +102,7 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
   };
 
   const handleWrongAnswer = (teamNum: number) => {
+    if (canPlayAudio) box2SuspenseSoundFX.resume();
     setShowError(true);
     setBookedTeam(null);
     setLockedStep(null);
@@ -184,13 +192,18 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
   // Quanti tasselli rivelare per ogni step di svelamento griglia (diviso per 5 per lasciare l'ultimo 20% coperto fino alla soluzione)
   const tilesPerStep = Math.ceil(totalTiles / 5);
 
-  // Gestione dell'animazione di errore
+  // Gestione dell'animazione di errore (sincronizzata + suono X solo su Relatore/Sandbox)
   useEffect(() => {
+    const wasError = prevShowErrorRef.current;
+    prevShowErrorRef.current = showError;
     if (showError) {
+      if (!wasError && canPlayAudio) {
+        box2SuspenseSoundFX.playErrorReveal();
+      }
       const timer = setTimeout(() => setShowError(false), 800);
       return () => clearTimeout(timer);
     }
-  }, [showError]);
+  }, [showError, setShowError, canPlayAudio]);
 
   // Avanzamento automatico verso la soluzione
   useEffect(() => {
@@ -349,6 +362,7 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
           }
         }
       } else if (e.key.toLowerCase() === 'e' || e.key.toLowerCase() === 'x') {
+        if (canPlayAudio) box2SuspenseSoundFX.resume();
         setShowError(true);
       } else if (e.key.toLowerCase() === 'm') {
         if (!canPlayAudio) return;
@@ -374,7 +388,7 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAutoAdvancing, step, interactive, lockedStep, setLockedStep, setAssignedTeam, setBookedTeam, bookedTeam, assignedTeam, excludedTeams, displayedPoints, gameData.audio, (gameData as any).confermaAudio]);
+  }, [isAutoAdvancing, step, interactive, canPlayAudio, lockedStep, setLockedStep, setAssignedTeam, setBookedTeam, setShowError, bookedTeam, assignedTeam, excludedTeams, displayedPoints, gameData.audio, (gameData as any).confermaAudio]);
 
   // Calcola se un tassello deve essere visibile o coperto
   const isTileRevealed = (tileIndex: number) => {
@@ -562,7 +576,7 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
             </div>
 
             {/* Banner visivo squadra prenotata al buzzer (visibile solo per il Relatore) */}
-            {isPresenter && bookedTeam !== null && assignedTeam === null && (
+            {isPresenterMode && bookedTeam !== null && assignedTeam === null && (
               <div className={`my-1 px-5 py-2.5 rounded-2xl border-2 shadow-2xl flex flex-wrap items-center justify-center gap-3 animate-pulse ${
                 bookedTeam === 1
                   ? 'bg-red-950/95 border-red-500 text-red-200 shadow-[0_0_25px_rgba(239,68,68,0.7)]'
@@ -592,8 +606,8 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
               </div>
             )}
 
-            {/* Banner visivo squadre escluse da questa manche */}
-            {excludedTeams && excludedTeams.length > 0 && assignedTeam === null && (
+            {/* Banner visivo squadre escluse da questa manche (solo Relatore) */}
+            {isPresenterMode && excludedTeams && excludedTeams.length > 0 && assignedTeam === null && (
               <div className="flex items-center gap-2 text-xs font-bold text-red-300 bg-red-950/70 border border-red-500/30 px-3.5 py-1 rounded-full shadow-md">
                 <span>🚫 Escluse dalla manche:</span>
                 {excludedTeams.map((tNum) => (
@@ -617,8 +631,8 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
               </div>
             )}
 
-            {/* Conferma Punteggio Assegnato */}
-            {interactive && assignedTeam !== null && (
+            {/* Conferma Punteggio Assegnato (solo Relatore) */}
+            {isPresenterMode && interactive && assignedTeam !== null && (
               <div className="mt-0.5 flex flex-col items-center gap-1.5">
                 <div className="flex items-center gap-3 bg-white/10 border border-white/10 px-4 py-1 rounded-full text-xs font-bold">
                   <span className="text-emerald-400">✓ Assegnati a {teamNames[assignedTeam - 1] || `Squadra ${assignedTeam}`}</span>
@@ -629,13 +643,6 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
                     Annulla
                   </button>
                 </div>
-              </div>
-            )}
-
-            {/* Mostra chi ha indovinato sullo schermo pubblico */}
-            {!interactive && assignedTeam !== null && (
-              <div className="bg-emerald-500/20 border border-emerald-500/30 px-6 py-1.5 rounded-full text-xs font-bold text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.2)] animate-pulse">
-                ✓ RISPOSTA ESATTA: {teamNames[assignedTeam - 1] || `SQUADRA ${assignedTeam}`} (+{displayedPoints.toLocaleString('it-IT')} pt)
               </div>
             )}
           </div>

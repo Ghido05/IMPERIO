@@ -1,0 +1,1031 @@
+import { assetUrl, idbBlobUrlCache } from './assetUrl';
+import { dataURItoBlob, getLargeFile } from './idbStore';
+import type { NadiaQuestionItem, QuizSetupState } from '../views/QuizSetupView';
+
+export type ScalettaSourceKind = 'fixed' | 'video' | 'audio' | 'estimate' | 'custom' | 'empty';
+
+export interface ScalettaItem {
+  id: string;
+  boxNum: number;
+  icon: string;
+  title: string;
+  subtitle?: string;
+  durationSec: number;
+  defaultDurationSec: number;
+  sourceKind: ScalettaSourceKind;
+  sourceLabel: string;
+  startSec: number;
+  endSec: number;
+  isNadia?: boolean;
+}
+
+export interface ScalettaSection {
+  id: string;
+  boxNum: number;
+  title: string;
+  subtitle: string;
+  accentClass: string;
+  badgeText: string;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  items: ScalettaItem[];
+}
+
+export interface ScalettaResult {
+  startTimeStr: string;
+  startSec: number;
+  endSec: number;
+  totalDurationSec: number;
+  sections: ScalettaSection[];
+  videosReadCount: number;
+  videosExpectedCount: number;
+}
+
+export interface ScalettaOptions {
+  startTime: string; // "HH:MM", default "20:30"
+  breakMinutes?: number;
+  customDurations?: Record<string, number>;
+}
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|svg|webp|bmp|avif)($|\?)/i;
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|mkv|m4v|ogv)($|\?)/i;
+const AUDIO_EXT_RE = /\.(mp3|wav|m4a|ogg|aac|flac)($|\?)/i;
+
+function extractRefFilename(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (trimmed.startsWith('idb://')) {
+    const match = trimmed.match(/[?&]name=([^&]+)/);
+    if (match) {
+      try {
+        return decodeURIComponent(match[1]);
+      } catch {
+        return match[1];
+      }
+    }
+  }
+  return trimmed.split('?')[0];
+}
+
+export function isLikelyImageRef(rawPath: string | undefined | null): boolean {
+  if (!rawPath || typeof rawPath !== 'string') return false;
+  const trimmed = rawPath.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:image/')) return true;
+  return IMAGE_EXT_RE.test(extractRefFilename(trimmed));
+}
+
+export function isLikelyVideoRef(rawPath: string | undefined | null): boolean {
+  if (!rawPath || typeof rawPath !== 'string') return false;
+  const trimmed = rawPath.trim();
+  if (!trimmed || isLikelyImageRef(trimmed)) return false;
+  if (trimmed.startsWith('data:video/')) return true;
+  if (trimmed.startsWith('data:audio/')) return false;
+  if (VIDEO_EXT_RE.test(extractRefFilename(trimmed))) return true;
+  return trimmed.toLowerCase().includes('/video/');
+}
+
+export function isLikelyAudioRef(rawPath: string | undefined | null): boolean {
+  if (!rawPath || typeof rawPath !== 'string') return false;
+  const trimmed = rawPath.trim();
+  if (!trimmed || isLikelyImageRef(trimmed)) return false;
+  if (trimmed.startsWith('data:audio/')) return true;
+  if (AUDIO_EXT_RE.test(extractRefFilename(trimmed))) return true;
+  return trimmed.toLowerCase().includes('/audio/');
+}
+
+async function resolvePlayableUrl(rawPath: string): Promise<string> {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return '';
+
+  const direct = assetUrl(trimmed);
+  if (direct) return direct;
+
+  if (trimmed.startsWith('idb://')) {
+    const cleanKey = trimmed.replace('idb://', '').split('?')[0];
+    try {
+      const val = await getLargeFile(cleanKey);
+      if (val instanceof Blob || (typeof val === 'string' && val.startsWith('data:'))) {
+        const blob = val instanceof Blob ? val : dataURItoBlob(val);
+        const blobUrl = URL.createObjectURL(blob);
+        idbBlobUrlCache.set(trimmed, blobUrl);
+        idbBlobUrlCache.set(`idb://${cleanKey}`, blobUrl);
+        return blobUrl;
+      }
+    } catch {
+      return '';
+    }
+  }
+
+  return '';
+}
+
+/**
+ * Legge i metadati di un file video o audio per ottenere la durata reale in secondi.
+ */
+export async function probeMediaDurationSeconds(
+  rawPath: string | undefined | null,
+  kind: 'video' | 'audio'
+): Promise<number | null> {
+  if (!rawPath || typeof rawPath !== 'string' || !rawPath.trim()) return null;
+  if (isLikelyImageRef(rawPath)) return null;
+
+  const playableUrl = await resolvePlayableUrl(rawPath);
+  if (!playableUrl) return null;
+
+  return new Promise<number | null>((resolve) => {
+    let settled = false;
+    const el = document.createElement(kind);
+    el.preload = 'metadata';
+
+    const cleanup = () => {
+      el.onloadedmetadata = null;
+      el.onerror = null;
+      try {
+        el.removeAttribute('src');
+        el.load();
+      } catch {
+        // ignore cleanup error
+      }
+    };
+
+    const finish = (val: number | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timerId);
+      cleanup();
+      resolve(val);
+    };
+
+    const timerId = window.setTimeout(() => finish(null), 5000);
+
+    el.onloadedmetadata = () => {
+      const d = el.duration;
+      if (Number.isFinite(d) && d > 0) {
+        finish(Math.round(d));
+      } else {
+        finish(null);
+      }
+    };
+
+    el.onerror = () => finish(null);
+    el.src = playableUrl;
+  });
+}
+
+/**
+ * Raccoglie tutti i media (video e audio spiegazioni) configurati nel setup
+ * e legge in parallelo le loro durate reali.
+ */
+export async function probeAllSetupMediaDurations(
+  state: QuizSetupState
+): Promise<Record<string, number>> {
+  const targets = new Map<string, 'video' | 'audio'>();
+
+  const registerVideo = (ref: string | undefined | null) => {
+    if (ref && ref.trim() && isLikelyVideoRef(ref)) {
+      targets.set(ref.trim(), 'video');
+    }
+  };
+  const registerAudio = (ref: string | undefined | null) => {
+    if (ref && ref.trim() && isLikelyAudioRef(ref)) {
+      targets.set(ref.trim(), 'audio');
+    }
+  };
+
+  // Box 0 videos & audio
+  registerVideo(state.box0?.videoPreSigla);
+  registerVideo(state.box0?.videoSigla);
+  registerVideo(state.box0?.videoSpiegazione);
+  registerVideo(state.box0?.introduzioneNadia?.video);
+  registerAudio(state.box0?.audioSpiegazione || '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3');
+  registerAudio(state.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3');
+
+  // Box 1..5 explanation videos / audios
+  registerVideo(state.gioco1?.videoSpiegazione);
+  registerAudio(state.gioco1?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box1.mp3');
+
+  registerVideo(state.gioco2?.videoSpiegazione);
+  registerAudio(state.gioco2?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box2.mp3');
+
+  registerVideo(state.gioco3?.videoSpiegazione);
+  registerAudio(state.gioco3?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box3.mp3');
+
+  registerVideo(state.gioco4?.videoSpiegazione);
+  registerAudio(state.gioco4?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box4.mp3');
+
+  registerVideo(state.gioco5?.videoSpiegazione);
+  registerAudio(state.gioco5?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box5.mp3');
+
+  const entries = Array.from(targets.entries());
+  const results = await Promise.all(
+    entries.map(async ([ref, kind]) => {
+      const sec = await probeMediaDurationSeconds(ref, kind);
+      return [ref, sec] as const;
+    })
+  );
+
+  const durations: Record<string, number> = {};
+  for (const [ref, sec] of results) {
+    if (sec !== null && sec > 0) {
+      durations[ref] = sec;
+    }
+  }
+  return durations;
+}
+
+export function parseStartTimeToSeconds(startTime: string): number {
+  const match = /^(\d{1,2}):(\d{2})$/.exec((startTime || '').trim());
+  if (!match) return 20 * 3600 + 30 * 60; // Default 20:30
+  const hh = Math.min(23, Math.max(0, parseInt(match[1], 10)));
+  const mm = Math.min(59, Math.max(0, parseInt(match[2], 10)));
+  return hh * 3600 + mm * 60;
+}
+
+export function formatClockTime(totalSec: number, withSeconds = false): string {
+  const normalized = ((Math.round(totalSec) % 86400) + 86400) % 86400;
+  const hh = Math.floor(normalized / 3600);
+  const mm = Math.floor((normalized % 3600) / 60);
+  const ss = normalized % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (withSeconds && ss > 0) {
+    return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+  }
+  return `${pad(hh)}:${pad(mm)}`;
+}
+
+export function formatDurationCompact(totalSec: number): string {
+  const sec = Math.max(0, Math.round(totalSec));
+  const hh = Math.floor(sec / 3600);
+  const mm = Math.floor((sec % 3600) / 60);
+  const ss = sec % 60;
+  if (hh > 0) {
+    return ss > 0 ? `${hh}h ${mm}m ${ss}s` : `${hh}h ${String(mm).padStart(2, '0')}m`;
+  }
+  if (mm > 0) {
+    return ss > 0 ? `${mm}m ${String(ss).padStart(2, '0')}s` : `${mm} min`;
+  }
+  return `${ss}s`;
+}
+
+export function formatDurationClock(totalSec: number): string {
+  const sec = Math.max(0, Math.round(totalSec));
+  const mm = Math.floor(sec / 60);
+  const ss = sec % 60;
+  return `${mm}:${String(ss).padStart(2, '0')}`;
+}
+
+function getSortedNadiaList(state: QuizSetupState) {
+  return [...(state.nadia?.domande || [])]
+    .filter((d) => (d.domanda && d.domanda.trim()) || (d.rispostaCorretta && d.rispostaCorretta.trim()))
+    .sort(
+      (a, b) =>
+        Number(a.targetBox) * 1000 +
+        Number(a.targetQuestion) -
+        (Number(b.targetBox) * 1000 + Number(b.targetQuestion))
+    )
+    .map((nd, idx) => ({ nd, nadiaNum: idx + 1 }));
+}
+
+function getMediaName(rawPath: string | undefined): string {
+  if (!rawPath) return '';
+  const name = extractRefFilename(rawPath);
+  const parts = name.split('/');
+  return parts[parts.length - 1] || name;
+}
+
+export function buildScaletta(
+  state: QuizSetupState,
+  mediaDurations: Record<string, number>,
+  options: ScalettaOptions
+): ScalettaResult {
+  const startTimeStr = options.startTime || '20:30';
+  const startSec = parseStartTimeToSeconds(startTimeStr);
+  const customDurations = options.customDurations || {};
+  let cursorSec = startSec;
+  let videosReadCount = 0;
+  let videosExpectedCount = 0;
+
+  const pushItem = (
+    items: ScalettaItem[],
+    draft: Omit<ScalettaItem, 'startSec' | 'endSec' | 'defaultDurationSec'>
+  ) => {
+    const defaultDurationSec = Math.max(0, Math.round(draft.durationSec));
+    const override = customDurations[draft.id];
+    const hasOverride = typeof override === 'number' && Number.isFinite(override) && override >= 0;
+    const finalDur = hasOverride ? Math.round(override) : defaultDurationSec;
+    const itemStart = cursorSec;
+    const itemEnd = cursorSec + finalDur;
+    cursorSec = itemEnd;
+
+    items.push({
+      ...draft,
+      durationSec: finalDur,
+      defaultDurationSec,
+      sourceKind: hasOverride ? 'custom' : draft.sourceKind,
+      sourceLabel: hasOverride ? `Modificato (base ${formatDurationClock(defaultDurationSec)})` : draft.sourceLabel,
+      startSec: itemStart,
+      endSec: itemEnd,
+    });
+  };
+
+  const resolveVideoItemDuration = (
+    rawRef: string | undefined | null,
+    fallbackEstimateSec: number,
+    emptyLabel: string
+  ): { durationSec: number; sourceKind: ScalettaSourceKind; sourceLabel: string; subtitle?: string } => {
+    const trimmed = (rawRef || '').trim();
+    if (!trimmed || !isLikelyVideoRef(trimmed)) {
+      return {
+        durationSec: 0,
+        sourceKind: 'empty',
+        sourceLabel: emptyLabel,
+      };
+    }
+    videosExpectedCount += 1;
+    const realSec = mediaDurations[trimmed];
+    if (typeof realSec === 'number' && realSec > 0) {
+      videosReadCount += 1;
+      return {
+        durationSec: realSec,
+        sourceKind: 'video',
+        sourceLabel: `Video reale (${formatDurationClock(realSec)})`,
+        subtitle: getMediaName(trimmed),
+      };
+    }
+    return {
+      durationSec: fallbackEstimateSec,
+      sourceKind: 'estimate',
+      sourceLabel: 'Stima (durata video non letta)',
+      subtitle: getMediaName(trimmed),
+    };
+  };
+
+  const resolveExplanationTiming = (
+    videoRef: string | undefined | null,
+    audioRef: string | undefined | null,
+    extraTalkSec: number,
+    fallbackTotalSec: number
+  ): { durationSec: number; sourceKind: ScalettaSourceKind; sourceLabel: string } => {
+    const trimmedVideo = (videoRef || '').trim();
+    if (trimmedVideo && isLikelyVideoRef(trimmedVideo)) {
+      videosExpectedCount += 1;
+      const vSec = mediaDurations[trimmedVideo];
+      if (typeof vSec === 'number' && vSec > 0) {
+        videosReadCount += 1;
+        return {
+          durationSec: vSec + extraTalkSec,
+          sourceKind: 'video',
+          sourceLabel:
+            extraTalkSec > 0
+              ? `Video ${formatDurationClock(vSec)} + ${extraTalkSec}s commento`
+              : `Video reale (${formatDurationClock(vSec)})`,
+        };
+      }
+    }
+    const trimmedAudio = (audioRef || '').trim();
+    if (trimmedAudio && isLikelyAudioRef(trimmedAudio)) {
+      const aSec = mediaDurations[trimmedAudio];
+      if (typeof aSec === 'number' && aSec > 0) {
+        return {
+          durationSec: aSec + extraTalkSec,
+          sourceKind: 'audio',
+          sourceLabel: `Audio ${formatDurationClock(aSec)} + ${extraTalkSec}s intro`,
+        };
+      }
+    }
+    return {
+      durationSec: fallbackTotalSec,
+      sourceKind: 'estimate',
+      sourceLabel: 'Stima spiegazione',
+    };
+  };
+
+  const sections: ScalettaSection[] = [];
+  const nadiaList = getSortedNadiaList(state);
+  const placedNadia = new Set<number>();
+
+  const appendNadiaForSlot = (items: ScalettaItem[], boxNum: number, questionNum: number) => {
+    nadiaList.forEach(({ nd, nadiaNum }: { nd: NadiaQuestionItem; nadiaNum: number }, idx) => {
+      if (!placedNadia.has(idx) && Number(nd.targetBox) === boxNum && Number(nd.targetQuestion) === questionNum) {
+        placedNadia.add(idx);
+        pushItem(items, {
+          id: `nadia_${nd.id || `${boxNum}_${questionNum}_${nadiaNum}`}`,
+          boxNum,
+          icon: '✨',
+          title: `Mille e una Nadia #${nadiaNum}`,
+          subtitle: nd.domanda ? nd.domanda.slice(0, 72) + (nd.domanda.length > 72 ? '…' : '') : 'Domanda speciale jolly',
+          durationSec: 90,
+          sourceKind: 'estimate',
+          sourceLabel: 'Stima evento Nadia (1:30)',
+          isNadia: true,
+        });
+      }
+    });
+  };
+
+  const appendRemainingNadiaForBox = (items: ScalettaItem[], boxNum: number) => {
+    nadiaList.forEach(({ nd, nadiaNum }, idx) => {
+      if (!placedNadia.has(idx) && Number(nd.targetBox) === boxNum) {
+        placedNadia.add(idx);
+        pushItem(items, {
+          id: `nadia_${nd.id || `${boxNum}_extra_${nadiaNum}`}`,
+          boxNum,
+          icon: '✨',
+          title: `Mille e una Nadia #${nadiaNum}`,
+          subtitle: nd.domanda ? nd.domanda.slice(0, 72) + (nd.domanda.length > 72 ? '…' : '') : 'Domanda speciale jolly',
+          durationSec: 90,
+          sourceKind: 'estimate',
+          sourceLabel: 'Stima evento Nadia (1:30)',
+          isNadia: true,
+        });
+      }
+    });
+  };
+
+  // ==================== BOX 0 — INTRODUZIONE ====================
+  {
+    const b0Start = cursorSec;
+    const items: ScalettaItem[] = [];
+
+    // 1. Scenetta -> 10 minuti fissi
+    pushItem(items, {
+      id: 'box0_scenetta',
+      boxNum: 0,
+      icon: '🎭',
+      title: '1. Scenetta iniziale',
+      subtitle: state.box0?.scenetta?.titolo || 'IMPERIO VIII — Regolamento & Delta Punti',
+      durationSec: 10 * 60,
+      sourceKind: 'fixed',
+      sourceLabel: 'Regola setup (10 min)',
+    });
+
+    // 2. Video Pre-Sigla -> leggi durata video
+    const preSiglaInfo = resolveVideoItemDuration(state.box0?.videoPreSigla, 120, 'Nessun video impostato');
+    pushItem(items, {
+      id: 'box0_presigla',
+      boxNum: 0,
+      icon: '🎞️',
+      title: '2. Video Pre-Sigla',
+      subtitle: preSiglaInfo.subtitle || (preSiglaInfo.durationSec === 0 ? 'Opzionale non configurato' : undefined),
+      durationSec: preSiglaInfo.durationSec,
+      sourceKind: preSiglaInfo.sourceKind,
+      sourceLabel: preSiglaInfo.sourceLabel,
+    });
+
+    // 3. Video Sigla Ufficiale -> leggi durata video
+    const siglaInfo = resolveVideoItemDuration(state.box0?.videoSigla, 150, 'Nessun video impostato');
+    pushItem(items, {
+      id: 'box0_sigla',
+      boxNum: 0,
+      icon: '🎵',
+      title: '3. Video Sigla Ufficiale',
+      subtitle: siglaInfo.subtitle || (siglaInfo.durationSec === 0 ? 'Non configurato' : undefined),
+      durationSec: siglaInfo.durationSec,
+      sourceKind: siglaInfo.sourceKind,
+      sourceLabel: siglaInfo.sourceLabel,
+    });
+
+    // 4 & 5. Presentazione Squadre + Prova Pulsantiera -> 3 minuti totali (2:00 + 1:00)
+    pushItem(items, {
+      id: 'box0_squadre',
+      boxNum: 0,
+      icon: '👥',
+      title: '4. Presentazione Squadre & Coppa',
+      subtitle: (state.punteggi?.nomiSquadre || ['Squadra 1', 'Squadra 2', 'Squadra 3']).join(' • '),
+      durationSec: 120,
+      sourceKind: 'fixed',
+      sourceLabel: 'Regola setup (2:00 di 3:00 totali)',
+    });
+
+    pushItem(items, {
+      id: 'box0_pulsantiera',
+      boxNum: 0,
+      icon: '🚨',
+      title: '5. Prova Pulsantiera',
+      subtitle: 'Test reattività dei 3 pulsanti',
+      durationSec: 60,
+      sourceKind: 'fixed',
+      sourceLabel: 'Regola setup (1:00 di 3:00 totali)',
+    });
+
+    // 6. Spiegazione Fasi del Quiz
+    const b0Spieg = resolveExplanationTiming(
+      state.box0?.videoSpiegazione,
+      state.box0?.audioSpiegazione || '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3',
+      25,
+      80
+    );
+    pushItem(items, {
+      id: 'box0_spiegazione',
+      boxNum: 0,
+      icon: '📢',
+      title: '6. Spiegazione Fasi Quiz & Podio',
+      subtitle: 'Presentazione delle 3 fasi e delta omini',
+      durationSec: b0Spieg.durationSec,
+      sourceKind: b0Spieg.sourceKind,
+      sourceLabel: b0Spieg.sourceLabel,
+    });
+
+    // 7. Introduzione Nadia -> se video configurato leggi durata video
+    const nadiaVideoRef = (state.box0?.introduzioneNadia?.video || '').trim();
+    if (nadiaVideoRef && isLikelyVideoRef(nadiaVideoRef)) {
+      const nvInfo = resolveVideoItemDuration(nadiaVideoRef, 45, 'Video Nadia');
+      pushItem(items, {
+        id: 'box0_nadia',
+        boxNum: 0,
+        icon: '✨',
+        title: '7. Introduzione Nadia (Video)',
+        subtitle: nvInfo.subtitle || 'Regole Jolly del Sultano',
+        durationSec: nvInfo.durationSec,
+        sourceKind: nvInfo.sourceKind,
+        sourceLabel: nvInfo.sourceLabel,
+      });
+    } else {
+      const naInfo = resolveExplanationTiming(
+        undefined,
+        state.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3',
+        25,
+        60
+      );
+      pushItem(items, {
+        id: 'box0_nadia',
+        boxNum: 0,
+        icon: '✨',
+        title: '7. Introduzione Nadia',
+        subtitle: 'Spiegazione Jolly del Sultano',
+        durationSec: naInfo.durationSec,
+        sourceKind: naInfo.sourceKind,
+        sourceLabel: naInfo.sourceLabel,
+      });
+    }
+
+    sections.push({
+      id: 'section_box0',
+      boxNum: 0,
+      title: 'BOX 0 — Apertura, Sigle & Regolamento',
+      subtitle: '7 passaggi introduttivi della serata',
+      accentClass: 'border-indigo-500/40 bg-indigo-950/20',
+      badgeText: 'Introduzione',
+      startSec: b0Start,
+      endSec: cursorSec,
+      durationSec: cursorSec - b0Start,
+      items,
+    });
+  }
+
+  // ==================== BOX 1 — IL MIO NOME È NESSUNO ====================
+  {
+    const b1Start = cursorSec;
+    const items: ScalettaItem[] = [];
+
+    const b1Spieg = resolveExplanationTiming(
+      state.gioco1?.videoSpiegazione,
+      state.gioco1?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box1.mp3',
+      25,
+      60
+    );
+    pushItem(items, {
+      id: 'box1_spiegazione',
+      boxNum: 1,
+      icon: '🗺️',
+      title: 'Mappa & Spiegazione Box 1',
+      subtitle: state.gioco1?.titolo || 'Il mio nome è nessuno',
+      durationSec: b1Spieg.durationSec,
+      sourceKind: b1Spieg.sourceKind,
+      sourceLabel: b1Spieg.sourceLabel,
+    });
+
+    const q1Keys = Object.keys(state.gioco1?.questions || {})
+      .map(Number)
+      .filter((n) => !Number.isNaN(n) && n >= 1)
+      .sort((a, b) => a - b);
+    const activeKeys = q1Keys.length > 0 ? q1Keys : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+    for (const qNum of activeKeys) {
+      const q = state.gioco1?.questions?.[qNum];
+      const isMusic = !q || q.tipo === 'canzone';
+      const titleDetail = isMusic
+        ? q?.canzone?.titolo || 'Canzone'
+        : q?.immagine?.soluzione || 'Immagine';
+      pushItem(items, {
+        id: `box1_q${qNum}`,
+        boxNum: 1,
+        icon: isMusic ? '🎵' : '🖼️',
+        title: `Domanda ${qNum} (${isMusic ? 'Musicale' : 'Immagine'})`,
+        subtitle: titleDetail,
+        durationSec: isMusic ? 120 : 105,
+        sourceKind: 'estimate',
+        sourceLabel: isMusic ? 'Stima canzone (2:00)' : 'Stima immagine (1:45)',
+      });
+      appendNadiaForSlot(items, 1, qNum);
+    }
+    appendRemainingNadiaForBox(items, 1);
+
+    sections.push({
+      id: 'section_box1',
+      boxNum: 1,
+      title: `BOX 1 — ${state.gioco1?.titolo || 'Il mio nome è nessuno'}`,
+      subtitle: `${state.box0?.fase1Titolo || 'Fase 1'} • ${activeKeys.length} domande`,
+      accentClass: 'border-[#d24726]/40 bg-[#d24726]/5',
+      badgeText: 'Fase 1',
+      startSec: b1Start,
+      endSec: cursorSec,
+      durationSec: cursorSec - b1Start,
+      items,
+    });
+  }
+
+  // ==================== BOX 2 — CLASSIFICHE ====================
+  {
+    const b2Start = cursorSec;
+    const items: ScalettaItem[] = [];
+
+    const b2Spieg = resolveExplanationTiming(
+      state.gioco2?.videoSpiegazione,
+      state.gioco2?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box2.mp3',
+      25,
+      60
+    );
+    pushItem(items, {
+      id: 'box2_spiegazione',
+      boxNum: 2,
+      icon: '🗺️',
+      title: 'Mappa & Spiegazione Box 2',
+      subtitle: state.gioco2?.titolo || 'Classifiche',
+      durationSec: b2Spieg.durationSec,
+      sourceKind: b2Spieg.sourceKind,
+      sourceLabel: b2Spieg.sourceLabel,
+    });
+
+    const q2Keys = Object.keys(state.gioco2?.questions || {})
+      .map(Number)
+      .filter((n) => !Number.isNaN(n) && n >= 1)
+      .sort((a, b) => a - b);
+    const activeKeys = q2Keys.length > 0 ? q2Keys : [1, 2, 3, 4, 5, 6];
+
+    for (const qNum of activeKeys) {
+      const q = state.gioco2?.questions?.[qNum];
+      const isMusic = !q || q.tipo === 'canzone';
+      const detail = isMusic
+        ? q?.canzone?.titolo || q?.canzone?.domanda || 'Classifica Musicale'
+        : q?.immagine?.soluzioneTesto || q?.immagine?.domanda || 'Classifica Immagine';
+      pushItem(items, {
+        id: `box2_q${qNum}`,
+        boxNum: 2,
+        icon: isMusic ? '🎼' : '📊',
+        title: `Domanda ${qNum} (${isMusic ? 'Class. Musicale' : 'Class. Immagine'})`,
+        subtitle: detail,
+        durationSec: 150,
+        sourceKind: 'estimate',
+        sourceLabel: isMusic ? 'Stima 7 strumenti (2:30)' : 'Stima 10 indizi (2:30)',
+      });
+      appendNadiaForSlot(items, 2, qNum);
+    }
+    appendRemainingNadiaForBox(items, 2);
+
+    sections.push({
+      id: 'section_box2',
+      boxNum: 2,
+      title: `BOX 2 — ${state.gioco2?.titolo || 'Classifiche'}`,
+      subtitle: `${state.box0?.fase1Titolo || 'Fase 1'} • ${activeKeys.length} domande`,
+      accentClass: 'border-purple-500/40 bg-purple-950/15',
+      badgeText: 'Fase 1',
+      startSec: b2Start,
+      endSec: cursorSec,
+      durationSec: cursorSec - b2Start,
+      items,
+    });
+  }
+
+  // ==================== PAUSA INTERMEDIA OPZIONALE ====================
+  const breakMinutes = Math.max(0, Math.round(options.breakMinutes || 0));
+  if (breakMinutes > 0) {
+    const pStart = cursorSec;
+    const pItems: ScalettaItem[] = [];
+    pushItem(pItems, {
+      id: 'pausa_intermedia',
+      boxNum: 99,
+      icon: '☕',
+      title: 'Pausa tra Fase 1 e Fase 2',
+      subtitle: 'Intervallo libero / aggiornamento classifica',
+      durationSec: breakMinutes * 60,
+      sourceKind: 'fixed',
+      sourceLabel: `Pausa impostata (${breakMinutes} min)`,
+    });
+    sections.push({
+      id: 'section_pausa',
+      boxNum: 99,
+      title: 'PAUSA INTERMEDIA',
+      subtitle: `${breakMinutes} minuti di pausa`,
+      accentClass: 'border-amber-500/40 bg-amber-950/15',
+      badgeText: 'Pausa',
+      startSec: pStart,
+      endSec: cursorSec,
+      durationSec: cursorSec - pStart,
+      items: pItems,
+    });
+  }
+
+  // ==================== BOX 3 — PASSWORD SQUADRE & BUSSOLOTTI ====================
+  {
+    const b3Start = cursorSec;
+    const items: ScalettaItem[] = [];
+
+    const b3Spieg = resolveExplanationTiming(
+      state.gioco3?.videoSpiegazione,
+      state.gioco3?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box3.mp3',
+      30,
+      60
+    );
+    pushItem(items, {
+      id: 'box3_spiegazione',
+      boxNum: 3,
+      icon: '🗺️',
+      title: 'Mappa & Spiegazione Box 3',
+      subtitle: state.gioco3?.titolo || 'Password Squadre & Bussolotti',
+      durationSec: b3Spieg.durationSec,
+      sourceKind: b3Spieg.sourceKind,
+      sourceLabel: b3Spieg.sourceLabel,
+    });
+
+    const q3Keys = [1, 2, 3];
+    for (const mancheNum of q3Keys) {
+      const q = state.gioco3?.questions?.[mancheNum];
+      const themeHint = q?.parolaBomba ? `Bomba: ${q.parolaBomba}` : 'Parole + Bussolotti';
+      pushItem(items, {
+        id: `box3_m${mancheNum}`,
+        boxNum: 3,
+        icon: '🔑',
+        title: `Manche ${mancheNum} (Griglia + Bussolotti)`,
+        subtitle: themeHint,
+        durationSec: 360,
+        sourceKind: 'estimate',
+        sourceLabel: 'Stima manche + bussolotti (6:00)',
+      });
+      appendNadiaForSlot(items, 3, mancheNum);
+    }
+    appendRemainingNadiaForBox(items, 3);
+
+    sections.push({
+      id: 'section_box3',
+      boxNum: 3,
+      title: `BOX 3 — ${state.gioco3?.titolo || 'Password & Bussolotti'}`,
+      subtitle: `${state.box0?.fase2Titolo || 'Fase 2'} • 3 manches`,
+      accentClass: 'border-pink-500/40 bg-pink-950/15',
+      badgeText: 'Fase 2',
+      startSec: b3Start,
+      endSec: cursorSec,
+      durationSec: cursorSec - b3Start,
+      items,
+    });
+  }
+
+  // ==================== BOX 4 — FRASE TEMPO ====================
+  {
+    const b4Start = cursorSec;
+    const items: ScalettaItem[] = [];
+
+    const b4Spieg = resolveExplanationTiming(
+      state.gioco4?.videoSpiegazione,
+      state.gioco4?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box4.mp3',
+      25,
+      60
+    );
+    pushItem(items, {
+      id: 'box4_spiegazione',
+      boxNum: 4,
+      icon: '🗺️',
+      title: 'Mappa & Spiegazione Box 4',
+      subtitle: state.gioco4?.titolo || 'Frase Tempo',
+      durationSec: b4Spieg.durationSec,
+      sourceKind: b4Spieg.sourceKind,
+      sourceLabel: b4Spieg.sourceLabel,
+    });
+
+    const frasi = state.gioco4?.frasi || [];
+    const frasiCount = Math.max(1, frasi.length);
+    for (let i = 0; i < frasiCount; i++) {
+      const f = frasi[i] as any;
+      const testo = typeof f === 'string' ? f : f?.testo || `Frase ${i + 1}`;
+      const bonus = typeof f === 'object' && f?.bonus ? ` • Bonus: ${f.bonus}` : '';
+      pushItem(items, {
+        id: `box4_q${i + 1}`,
+        boxNum: 4,
+        icon: '⏱️',
+        title: `Frase ${i + 1}`,
+        subtitle: `${testo.slice(0, 48)}${testo.length > 48 ? '…' : ''}${bonus}`,
+        durationSec: 75,
+        sourceKind: 'estimate',
+        sourceLabel: 'Stima timer 30s + conferma (1:15)',
+      });
+      appendNadiaForSlot(items, 4, i + 1);
+    }
+    appendRemainingNadiaForBox(items, 4);
+
+    sections.push({
+      id: 'section_box4',
+      boxNum: 4,
+      title: `BOX 4 — ${state.gioco4?.titolo || 'Frase Tempo'}`,
+      subtitle: `${state.box0?.fase2Titolo || 'Fase 2'} • ${frasiCount} frasi`,
+      accentClass: 'border-cyan-500/40 bg-cyan-950/15',
+      badgeText: 'Fase 2',
+      startSec: b4Start,
+      endSec: cursorSec,
+      durationSec: cursorSec - b4Start,
+      items,
+    });
+  }
+
+  // ==================== BOX 5 — FINALE A SQUADRE (TERMOPILI) ====================
+  {
+    const b5Start = cursorSec;
+    const items: ScalettaItem[] = [];
+
+    const b5Spieg = resolveExplanationTiming(
+      state.gioco5?.videoSpiegazione,
+      state.gioco5?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box5.mp3',
+      45,
+      120
+    );
+    pushItem(items, {
+      id: 'box5_spiegazione',
+      boxNum: 5,
+      icon: '🗺️',
+      title: 'Mappa & Spiegazione Finale',
+      subtitle: 'Regole omini, dado, bonus Arco/Scudo/Switch',
+      durationSec: b5Spieg.durationSec,
+      sourceKind: b5Spieg.sourceKind,
+      sourceLabel: b5Spieg.sourceLabel,
+    });
+
+    const numDomandeFinale = Math.max(
+      1,
+      state.gioco5?.domande?.length || state.gioco5?.numeroDomande || 15
+    );
+    pushItem(items, {
+      id: 'box5_domande_finale',
+      boxNum: 5,
+      icon: '⚔️',
+      title: `Scontro Finale (${numDomandeFinale} domande + dadi & bonus)`,
+      subtitle: `~1:15 a domanda tra lettura, prenotazione, tiro dado e uso bonus`,
+      durationSec: numDomandeFinale * 75,
+      sourceKind: 'estimate',
+      sourceLabel: `Stima ${numDomandeFinale} × 1:15`,
+    });
+    appendRemainingNadiaForBox(items, 5);
+
+    pushItem(items, {
+      id: 'box5_premiazione',
+      boxNum: 5,
+      icon: '🏆',
+      title: 'Classifica Finale & Premiazione Coppa',
+      subtitle: 'Proclamazione squadra vincitrice e saluti finali',
+      durationSec: 180,
+      sourceKind: 'estimate',
+      sourceLabel: 'Stima premiazione (3:00)',
+    });
+
+    sections.push({
+      id: 'section_box5',
+      boxNum: 5,
+      title: `BOX 5 — ${state.gioco5?.titolo || 'Finale a Squadre (Termopili)'}`,
+      subtitle: `${state.box0?.fase3Titolo || 'Fase Finale'} • ${numDomandeFinale} domande + premiazione`,
+      accentClass: 'border-sky-500/40 bg-sky-950/15',
+      badgeText: 'Finale',
+      startSec: b5Start,
+      endSec: cursorSec,
+      durationSec: cursorSec - b5Start,
+      items,
+    });
+  }
+
+  return {
+    startTimeStr,
+    startSec,
+    endSec: cursorSec,
+    totalDurationSec: cursorSec - startSec,
+    sections,
+    videosReadCount,
+    videosExpectedCount,
+  };
+}
+
+export function buildScalettaPlainText(scaletta: ScalettaResult): string {
+  const lines: string[] = [];
+  lines.push(`IMPERIO VIII — SCALETTA DELLA SERATA`);
+  lines.push(
+    `Inizio: ${formatClockTime(scaletta.startSec)} | Fine stimata: ${formatClockTime(scaletta.endSec)} | Durata totale: ${formatDurationCompact(scaletta.totalDurationSec)}`
+  );
+  lines.push('');
+
+  for (const sec of scaletta.sections) {
+    lines.push(
+      `[${formatClockTime(sec.startSec)} – ${formatClockTime(sec.endSec)}] ${sec.title} (${formatDurationCompact(sec.durationSec)})`
+    );
+    for (const item of sec.items) {
+      lines.push(
+        `  • ${formatClockTime(item.startSec)} → ${formatClockTime(item.endSec)} (${formatDurationClock(item.durationSec)}) ${item.title}${item.subtitle ? ` — ${item.subtitle}` : ''}`
+      );
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
+export function buildScalettaPrintHtml(scaletta: ScalettaResult): string {
+  const esc = (s: string | undefined) =>
+    (s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  const sectionsHtml = scaletta.sections
+    .map(
+      (sec) => `
+      <div class="sec">
+        <div class="sec-head">
+          <div>
+            <span class="badge">${esc(sec.badgeText)}</span>
+            <strong>${esc(sec.title)}</strong>
+          </div>
+          <div class="sec-time">
+            ${formatClockTime(sec.startSec)} → ${formatClockTime(sec.endSec)}
+            <span>(${formatDurationCompact(sec.durationSec)})</span>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:110px">Orario</th>
+              <th style="width:72px">Durata</th>
+              <th>Attività</th>
+              <th style="width:190px">Origine tempo</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sec.items
+              .map(
+                (it) => `
+              <tr class="${it.isNadia ? 'nadia-row' : ''}">
+                <td class="mono">${formatClockTime(it.startSec)} – ${formatClockTime(it.endSec)}</td>
+                <td class="mono">${formatDurationClock(it.durationSec)}</td>
+                <td>
+                  <strong>${esc(it.icon)} ${esc(it.title)}</strong>
+                  ${it.subtitle ? `<div class="sub">${esc(it.subtitle)}</div>` : ''}
+                </td>
+                <td class="src">${esc(it.sourceLabel)}</td>
+              </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>`
+    )
+    .join('');
+
+  return `<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <title>IMPERIO VIII — Scaletta della Serata</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #18181b; margin: 24px; font-size: 11px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #d24726; padding-bottom: 12px; margin-bottom: 18px; }
+    .header h1 { margin: 0; font-size: 20px; color: #111827; }
+    .header p { margin: 3px 0 0; color: #52525b; font-size: 11px; }
+    .summary { display: flex; gap: 12px; font-size: 11px; }
+    .pill { background: #f4f4f5; border: 1px solid #d4d4d8; border-radius: 6px; padding: 6px 10px; }
+    .sec { margin-bottom: 16px; page-break-inside: avoid; }
+    .sec-head { display: flex; justify-content: space-between; align-items: center; background: #18181b; color: #fff; padding: 7px 10px; border-radius: 6px 6px 0 0; font-size: 12px; }
+    .badge { display: inline-block; background: #d24726; color: #fff; font-size: 9px; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; margin-right: 8px; }
+    .sec-time { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 700; }
+    .sec-time span { font-weight: 400; opacity: 0.75; margin-left: 6px; font-size: 10px; }
+    table { width: 100%; border-collapse: collapse; border: 1px solid #d4d4d8; }
+    th, td { border-bottom: 1px solid #e4e4e7; padding: 5px 8px; text-align: left; vertical-align: top; }
+    th { background: #f4f4f5; font-size: 10px; text-transform: uppercase; color: #52525b; }
+    .mono { font-family: ui-monospace, SFMono-Regular, monospace; white-space: nowrap; font-weight: 600; }
+    .sub { color: #52525b; font-size: 10px; margin-top: 2px; }
+    .src { color: #52525b; font-size: 10px; }
+    .nadia-row { background: #fffbeb; }
+    @media print { body { margin: 12mm; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>IMPERIO VIII — Scaletta della Serata</h1>
+      <p>Generata automaticamente dal Setup • Ora inizio: ${esc(scaletta.startTimeStr)}</p>
+    </div>
+    <div class="summary">
+      <div class="pill"><strong>Inizio:</strong> ${formatClockTime(scaletta.startSec)}</div>
+      <div class="pill"><strong>Fine stimata:</strong> ${formatClockTime(scaletta.endSec)}</div>
+      <div class="pill"><strong>Durata totale:</strong> ${formatDurationCompact(scaletta.totalDurationSec)}</div>
+    </div>
+  </div>
+  ${sectionsHtml}
+</body>
+</html>`;
+}

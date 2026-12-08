@@ -16,6 +16,7 @@ import {
   type NadiaAnswerOrder,
 } from '../lib/nadiaUtils';
 import { buildPasswordCardsPrintHtml } from '../lib/passwordUtils';
+import ScalettaSerataBox from '../components/ScalettaSerataBox';
 
 // Data types for Box 1 (Gioco 1)
 export interface Gioco1CanzoneData {
@@ -2489,6 +2490,13 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             </span>
           </div>
         </div>
+
+        {/* ==================== BOX: SCALETTA DELLA SERATA ==================== */}
+        <ScalettaSerataBox
+          state={state}
+          onOpenPrintWindow={(htmlDoc) => openPrintFallbackWindow(htmlDoc, 1080, 820, true)}
+          onToast={showToast}
+        />
 
         {/* ==================== BOX: MILLE E UNA NADIA ==================== */}
         <div className="bg-[#1a1726] rounded-2xl border-2 border-amber-500/40 p-6 flex flex-col shadow-2xl shadow-amber-950/30 space-y-6">

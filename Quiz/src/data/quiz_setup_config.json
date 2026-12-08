@@ -1460,8 +1460,8 @@
       {
         "numero": 10,
         "tempo": "presente",
-        "testo": "GTA",
-        "risposta": ""
+        "testo": "In GTA VI, i protagonisti sono la coppia di criminali Lucia e Jason, impegnanti in rapine e inseguimenti nello stato fittizio di Leonida. Il gioco è ambientato nella celebre metropoli balneare ispirata alla città di Miami. Qual è il nome di questa immaginaria città?",
+        "risposta": "VICE CITY"
       },
       {
         "numero": 11,
@@ -1484,7 +1484,7 @@
       {
         "numero": 14,
         "tempo": "passato",
-        "testo": "",
+        "testo": "Promessi sposi",
         "risposta": ""
       },
       {

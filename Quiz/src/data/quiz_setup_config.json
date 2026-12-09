@@ -154,8 +154,8 @@
       "testo": "Imperio VIII è composto da 3 fasi: la prima fase è chiamata “I prodromi dello scontro”, in essa troviamo due giochi che vi permetteranno di ottenere punti. La seconda fase “La corsa agli equipaggiamenti”, formata da due giochi, è possibile ottenere oltre a punti, bonus, cioè vantaggi per il gioco finale. La fase finale “Termopili: scontro finale” nella quale si decreterà la squadra vincente.\n\nPer non delegittimare il percorso che intraprenderemo, la squadra con più punti giocherà la manche finale con 6 prescelti, la seconda, in base al divario con la prima squadra potrà giocare con 6, 5 o 4 persone secondo i delta punti riportati (<3.000 pt: 6 omini; da 3.000 a 15.000 pt: 5 omini; >15.000 pt: 4 omini), l’ultima con solo 3.",
       "notePresentatore": "Imperio VIII è composto da 3 fasi: la prima fase è chiamata “I prodromi dello scontro”, in essa troviamo due giochi che vi permetteranno di ottenere punti. La seconda fase “La corsa agli equipaggiamenti”, formata da due giochi, è possibile ottenere oltre a punti, bonus, cioè vantaggi per il gioco finale. La fase finale “Termopili: scontro finale” nella quale si decreterà la squadra vincente.\nPer non delegittimare il percorso che intraprenderemo, la squadra con più punti giocherà la manche finale con 6 prescelti, la seconda, in base al divario con la prima squadra potrà giocare con 6, 5 o 4 persone secondo i delta punti riportati (<3.000 pt: 6 omini; da 3.000 a 15.000 pt: 5 omini; >15.000 pt: 4 omini), l’ultima con solo 3."
     },
-    "videoPreSigla": "/Video/LA SFIDA COMINCIA ORA!.mp4",
-    "videoSigla": "/Video/sigla Imperio VIII.mp4?v=1796050934453",
+    "videoPreSigla": "/Video/0_2_LA SFIDA COMINCIA ORA!.mp4?v=1796850773008",
+    "videoSigla": "/Video/0_3_sigla Imperio VIII.mp4?v=1796850781837",
     "presentazioneSquadre": {
       "titolo": "PRESENTAZIONE SQUADRE",
       "sottotitolo": "I contendenti di IMPERIO",
@@ -172,7 +172,7 @@
     "introduzioneNadia": {
       "titolo": "MILLE E UNA NADIA",
       "sottotitolo": "Il Jolly del Sultano — Regole e Meccanica",
-      "video": "/Video/introduzione_nadia.mp4",
+      "video": "/Video/0_7_Nadia.mp4?v=1796850803905",
       "sfondo": "",
       "audioStacchetto": "/Audio/strumenti/0_MilleeunaNadia_versionelunga.mp3",
       "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_nadia.mp3",
@@ -1401,13 +1401,13 @@
     "titolo": "TERMOPILI — SCONTRO FINALE",
     "sottotitolo": "Arena d'Acqua • Sfida Diretta a Eliminazione",
     "sfondoGenerale": "/sfondo_finale_acqua.jpg",
-    "numeroDomande": 15,
+    "numeroDomande": 16,
     "domande": [
       {
         "numero": 1,
         "tempo": "passato",
-        "testo": "",
-        "risposta": ""
+        "testo": "Domenica 6 dicembre, sul podio del Gran Premio di Abu Dhabi di Formula 1, in onore dell'italiano Kimi Antonelli, il trio musicale Il Volo ha emozionato il pubblico intonando una celeberrima aria d'opera: il \"Nessun Dorma\". Scritta da Giacomo Puccini per l'atto finale di quale sua opera incompiuta?",
+        "risposta": "TURANDOT (Turandot è l'ultima opera di Giacomo Puccini, rimasta incompiuta alla sua morte nel 1924 e completata successivamente da Franco Alfano sulla base degli appunti lasciati dal maestro. Il Nessun dorma apre il terzo e ultimo atto.)"
       },
       {
         "numero": 2,
@@ -1448,8 +1448,8 @@
       {
         "numero": 8,
         "tempo": "presente",
-        "testo": "Città con la squadra NBA con più titoli capitale di ...",
-        "risposta": "BOSTON"
+        "testo": "Città e relativa capitale di uno stato americano, celebrata nei libri di storia per la rivolta del \"Tea Party\" del 1773 che diede il via alla Rivoluzione americana, nel basket detiene il maggior numero di titoli NBA vinti nella storia. Di quale città stiamo parlando?",
+        "risposta": "BOSTON (Massachussetts . I Boston Celtics detengono il record assoluto di titoli NBA (18 anelli, staccando i Los Angeles Lakers fermi a 17 grazie alla vittoria del 2024). Sul piano storico, il Boston Tea Party del 16 dicembre 1773 fu l'atto di protesta dei coloni americani contro le tasse britanniche sul tè, scintilla della Guerra d'Indipendenza)"
       },
       {
         "numero": 9,
@@ -1466,14 +1466,14 @@
       {
         "numero": 11,
         "tempo": "passato",
-        "testo": "Come si chiamava il primo cane lanciato in orbita a bordo dello Sputnik 2 nel 1957? ",
-        "risposta": "LAIKA"
+        "testo": "Fatto costruire intorno al 1240 in Puglia, nell'attuale territorio di Andria, dall'imperatore Federico II di Svevia, questo celeberrimo edificio patrimonio dell'UNESCO è famoso in tutto il mondo per la sua pianta ottagonale. Il suo profilo è raffigurato sul retro della moneta italiana da 1 centesimo. Di cosa stiamo parlando?",
+        "risposta": "CASTEL DEL MONTE"
       },
       {
         "numero": 12,
         "tempo": "futuro",
-        "testo": "In quale anno solare (secondo il calendario gregoriano) il mondo festeggerà l'inizio del XXII secolo? ",
-        "risposta": "2101"
+        "testo": "In quale anno solare (secondo il calendario gregoriano) il mondo festeggerà l'inizio del XXIII secolo? ",
+        "risposta": "2201"
       },
       {
         "numero": 13,
@@ -1492,6 +1492,12 @@
         "tempo": "futuro",
         "testo": "",
         "risposta": ""
+      },
+      {
+        "numero": 16,
+        "tempo": "passato",
+        "testo": "Come si chiamava il primo cane lanciato in orbita a bordo dello Sputnik 2 nel 1957? ",
+        "risposta": "LAIKA"
       }
     ],
     "notePresentatore": "",

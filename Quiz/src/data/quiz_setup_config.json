@@ -151,8 +151,8 @@
       "sfondo": "",
       "titolo": "IMPERIO VIII",
       "sottotitolo": "I Prodromi dello Scontro",
-      "testo": "Imperio VIII è composto da 3 fasi: la prima fase è chiamata “I prodromi dello scontro”, in essa troviamo due giochi che vi permetteranno di ottenere punti. La seconda fase “La corsa agli equipaggiamenti”, formata da due giochi, è possibile ottenere oltre a punti, bonus, cioè vantaggi per il gioco finale. La fase finale “Termopili: scontro finale” nella quale si decreterà la squadra vincente.\n\nPer non delegittimare il percorso che intraprenderemo, la squadra con più punti giocherà la manche finale con 6 prescelti, la seconda, in base al divario con la prima squadra potrà giocare con 6, 5 o 4 persone secondo i delta punti riportati (<3.000 pt: 6 omini; da 3.000 a 15.000 pt: 5 omini; >15.000 pt: 4 omini), l’ultima con solo 3.",
-      "notePresentatore": "Imperio VIII è composto da 3 fasi: la prima fase è chiamata “I prodromi dello scontro”, in essa troviamo due giochi che vi permetteranno di ottenere punti. La seconda fase “La corsa agli equipaggiamenti”, formata da due giochi, è possibile ottenere oltre a punti, bonus, cioè vantaggi per il gioco finale. La fase finale “Termopili: scontro finale” nella quale si decreterà la squadra vincente.\nPer non delegittimare il percorso che intraprenderemo, la squadra con più punti giocherà la manche finale con 6 prescelti, la seconda, in base al divario con la prima squadra potrà giocare con 6, 5 o 4 persone secondo i delta punti riportati (<3.000 pt: 6 omini; da 3.000 a 15.000 pt: 5 omini; >15.000 pt: 4 omini), l’ultima con solo 3."
+      "testo": "",
+      "notePresentatore": ""
     },
     "videoPreSigla": "/Video/0_2_LA SFIDA COMINCIA ORA!.mp4?v=1796850773008",
     "videoSigla": "/Video/0_3_sigla Imperio VIII.mp4?v=1796850781837",
@@ -193,7 +193,7 @@
   "gioco1": {
     "titolo": "IL MIO NOME è NESSUNO",
     "sottotitolo": "Musica & Immagini",
-    "selectedQuestion": 10,
+    "selectedQuestion": 1,
     "videoSpiegazione": "",
     "sfondoSpiegazione": "/Mappa/spiegazione_box1_ambientazione.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box1.mp3",
@@ -541,7 +541,7 @@
   "gioco2": {
     "titolo": "LA SCALATA DEI CRISTALLI",
     "sottotitolo": "Classifica & Classifica Musicale",
-    "selectedQuestion": 6,
+    "selectedQuestion": 3,
     "videoSpiegazione": "",
     "sfondoSpiegazione": "/Icone/sfondi/sfondo_box2_cristalli.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box2.mp3",
@@ -671,12 +671,12 @@
           ],
           "risposte": [
             "VENETO",
-            "LAZIALE",
-            "SICILIANO",
-            "",
-            "",
-            "",
-            ""
+            "CAMPANIA",
+            "SICILIA",
+            "EMILIA ROMAGNA",
+            "TOSCANA",
+            "SARDEGNA",
+            "ABBRUZZO"
           ],
           "indizi": [
             "\"PIEDISTALLI\"",
@@ -1401,7 +1401,7 @@
     "titolo": "TERMOPILI — SCONTRO FINALE",
     "sottotitolo": "Arena d'Acqua • Sfida Diretta a Eliminazione",
     "sfondoGenerale": "/sfondo_finale_acqua.jpg",
-    "numeroDomande": 16,
+    "numeroDomande": 20,
     "domande": [
       {
         "numero": 1,
@@ -1418,8 +1418,8 @@
       {
         "numero": 3,
         "tempo": "futuro",
-        "testo": "",
-        "risposta": ""
+        "testo": "Per celebrare il centenario dalla prima edizione disputata in Uruguay nel 1930, i Mondiali di calcio del 2030 saranno i primi della storia a disputarsi su tre continenti diversi: quali?",
+        "risposta": "EUROPA, SUDAMERICA, AFRICA (oltre ad alcune partite inaugurali in Sudamerica (Uruguay, Argentina e Paraguay, Spagna, Portogallo e Marocco)"
       },
       {
         "numero": 4,
@@ -1436,8 +1436,8 @@
       {
         "numero": 6,
         "tempo": "futuro",
-        "testo": "",
-        "risposta": ""
+        "testo": "Nel 2031 si festeggerà il trentennale dall'uscita nelle sale del primo capitolo del film d'animazione \"Shrek\". Nella storia, il simpatico orco verde accetta di partire in missione per salvare Fiona da un drago solo per riavere indietro la propria amata palude, invasa dalle creature delle favole esiliate dal perfido e bassissimo sovrano del regno di Duloc. Come si chiama questo antagonista?",
+        "risposta": "LORD FARQUAAD"
       },
       {
         "numero": 7,
@@ -1454,13 +1454,13 @@
       {
         "numero": 9,
         "tempo": "futuro",
-        "testo": "FAI LA DOMANDA SULL'ANNO GIOCANDO CON LE CIFRE. Come si chiama la famosa cometa periodica che tornerà a essere visibile dalla Terra solo nel 2061?",
-        "risposta": ""
+        "testo": "Osservata per l'ultima volta nel 1986, la celebre cometa di Halley tornerà a essere visibile dalla Terra in un anno del XXI secolo, in cui la cifra delle decine è il sestuplo di quella delle unità. In quale anno tornerà a farsi ammirare la cometa di Halley?",
+        "risposta": "2061"
       },
       {
         "numero": 10,
         "tempo": "presente",
-        "testo": "In GTA VI, i protagonisti sono la coppia di criminali Lucia e Jason, impegnanti in rapine e inseguimenti nello stato fittizio di Leonida. Il gioco è ambientato nella celebre metropoli balneare ispirata alla città di Miami. Qual è il nome di questa immaginaria città?",
+        "testo": "In GTA VI, i protagonisti sono la coppia di criminali Lucia e Jason, impegnati in rapine e inseguimenti nello stato fittizio di Leonida. Il gioco è ambientato nella celebre metropoli balneare ispirata alla città di Miami. Qual è il nome di questa immaginaria città?",
         "risposta": "VICE CITY"
       },
       {
@@ -1478,26 +1478,50 @@
       {
         "numero": 13,
         "tempo": "presente",
-        "testo": "Domanda ritiro Marc Marquez",
-        "risposta": ""
+        "testo": "Nel Mondiale MotoGP del 2027 non vedremo più in pista lo spagnolo Marc Márquez, che ha scritto pagine memorabili del motociclismo moderno anche dopo aver rivaleggiato a lungo con il leggendario Valentino Rossi. Se prendete lo storico numero di gara del \"Dottore\", lo raddoppiate e aggiungete 1, otterrete esattamente l'iconico numero che ha accompagnato Márquez per tutta la sua carriera. Qual è questo numero?",
+        "risposta": "93 (anno di nascita)"
       },
       {
         "numero": 14,
         "tempo": "passato",
-        "testo": "Promessi sposi",
-        "risposta": ""
+        "testo": "Nel 38esimo e ultimo capitolo dei Promessi Sposi, quale personaggio afferma di essere alle 23.45 della sua vita?",
+        "risposta": "DON ABBONDIO (\"Sicuro che ho voglia di scherzare, ne abbiam passate delle brutte. Ma fortunati voi altri che avete ancora un pezzo da parlare dei guai passati, io sono alle 23 e tre quarti della mia vita\" concluse dicendo il curato Don Abbondio)"
       },
       {
         "numero": 15,
         "tempo": "futuro",
-        "testo": "",
-        "risposta": ""
+        "testo": "Nel 2035 avrebbero festeggiato insieme il traguardo degli 80 anni due grandi dell'informatica, i cui nomi, se tradotti letteralmente dall'inglese, suonerebbero come \"Guglielmo Cancelli\" e \"Stefano Lavori\". Chi sono questi due leggendari rivali della tecnologia moderna?",
+        "risposta": "BILL GATES E STEVE JOBS"
       },
       {
         "numero": 16,
         "tempo": "passato",
-        "testo": "Come si chiamava il primo cane lanciato in orbita a bordo dello Sputnik 2 nel 1957? ",
-        "risposta": "LAIKA"
+        "testo": "Nel 1969 l'ingegnere americano Douglas Engelbart presentò al mondo un prototipo in legno dotato di due rotelle metalliche perpendicolari, destinato a rivoluzionare per sempre il modo di interagire con i computer. Di quale fondamentale periferica stiamo parlando?",
+        "risposta": "MOUSE (Il dispositivo prese il nome da un piccolo animale per via del cavo che usciva dalla parte posteriore simile a una coda)"
+      },
+      {
+        "numero": 17,
+        "tempo": "presente",
+        "testo": "Con i suoi circa 380 chilometri quadrati di superficie, è il Paese più piccolo del continente africano, nonché l'unico Stato dell'Africa a non avere confini terrestri con nessun'altra nazione essendo un arcipelago nell'Oceano Indiano a nord-est del Madagascar. Qual è questo Stato insulare, la cui capitale è Victoria?",
+        "risposta": "SEYCHELLES"
+      },
+      {
+        "numero": 18,
+        "tempo": "futuro",
+        "testo": "Previsto in completamento intorno al 2032, il Tunnel di Base del Brennero diventerà il collegamento ferroviario sotterraneo più lungo del mondo. Quali sono le due nazioni europee che verranno unite direttamente da questa imponente opera infrastrutturale sotto le Alpi?",
+        "risposta": "ITALIA E AUSTRIA (64 km complessivi)"
+      },
+      {
+        "numero": 19,
+        "tempo": "passato",
+        "testo": "Pubblicato per la prima volta nel 1883 come romanzo completo dopo essere uscito a puntate sul Giornale per i bambini, questo capolavoro della letteratura italiana iniziava con le celebri parole: \"C'era una volta... — Un re! — diranno subito i miei piccoli lettori. — No, ragazzi, avete sbagliato. C'era una volta un pezzo di legno.\" Chi è l'autore di questo libro?",
+        "risposta": "CARLO COLLODI"
+      },
+      {
+        "numero": 20,
+        "tempo": "presente",
+        "testo": "Nel mondo dello spettacolo americano esiste un prestigioso traguardo riservato a pochissimi artisti nella storia — tra cui Audrey Hepburn, John Legend ed Elton John — noto con l'acronimo inglese \"EGOT\". Ognuna delle quattro lettere rappresenta uno dei quattro maggiori premi dell'intrattenimento statunitense che l'artista deve aver vinto almeno una volta in carriera. Oltre a Grammy (musica), Oscar (cinema) e Tony Award (teatro di Broadway), quale celebre premio televisivo rappresenta la lettera E?",
+        "risposta": "EMMY AWARD (televisione)"
       }
     ],
     "notePresentatore": "",

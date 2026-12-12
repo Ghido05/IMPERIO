@@ -17,6 +17,7 @@ import {
 } from '../lib/nadiaUtils';
 import { buildPasswordCardsPrintHtml } from '../lib/passwordUtils';
 import ScalettaSerataBox from '../components/ScalettaSerataBox';
+import type { ScalettaConfig } from '../lib/scalettaUtils';
 
 // Data types for Box 1 (Gioco 1)
 export interface Gioco1CanzoneData {
@@ -222,6 +223,7 @@ export interface NadiaSetup {
 export interface QuizSetupState {
   nadia?: NadiaSetup;
   box0?: Box0Setup;
+  scaletta?: ScalettaConfig;
   gioco1: {
     titolo?: string;
     sottotitolo?: string;
@@ -667,6 +669,34 @@ export function normalizeNadia(raw: any, def: NadiaSetup): NadiaSetup {
   };
 }
 
+export function createDefaultScalettaConfig(): ScalettaConfig {
+  return {
+    isGenerated: false,
+    startTime: '20:30',
+    breakMinutes: 0,
+    mediaDurations: {},
+    customDurations: {},
+    box0Note: '',
+    pausaNote: '',
+  };
+}
+
+function normalizeScalettaConfig(raw: any, def: ScalettaConfig): ScalettaConfig {
+  if (!raw || typeof raw !== 'object') return def;
+  return {
+    isGenerated: Boolean(raw.isGenerated),
+    startTime: typeof raw.startTime === 'string' && raw.startTime.trim() ? raw.startTime : def.startTime,
+    breakMinutes: typeof raw.breakMinutes === 'number' && Number.isFinite(raw.breakMinutes)
+      ? Math.max(0, Math.round(raw.breakMinutes))
+      : def.breakMinutes,
+    mediaDurations: raw.mediaDurations && typeof raw.mediaDurations === 'object' ? { ...raw.mediaDurations } : {},
+    customDurations: raw.customDurations && typeof raw.customDurations === 'object' ? { ...raw.customDurations } : {},
+    box0Note: typeof raw.box0Note === 'string' ? raw.box0Note : '',
+    pausaNote: typeof raw.pausaNote === 'string' ? raw.pausaNote : '',
+    savedAt: typeof raw.savedAt === 'string' ? raw.savedAt : undefined,
+  };
+}
+
 export function getDefaultSetupState(): QuizSetupState {
   const q1: Record<number, Gioco1Question> = {};
   for (let i = 1; i <= 10; i++) {
@@ -697,6 +727,7 @@ export function getDefaultSetupState(): QuizSetupState {
   return {
     nadia: createDefaultNadiaSetup(),
     box0: createDefaultBox0Setup(),
+    scaletta: createDefaultScalettaConfig(),
     gioco1: {
       titolo: 'Il mio nome è nessuno',
       sottotitolo: 'Musica & Immagini',
@@ -983,6 +1014,8 @@ function GridStepPreview({
 
 export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   const [state, setState] = useState<QuizSetupState>(getDefaultSetupState());
+  const stateRef = React.useRef<QuizSetupState>(state);
+  stateRef.current = state;
   const [missingFiles, setMissingFiles] = useState<Set<string>>(new Set());
   const pendingAutoSaveRef = React.useRef<string | null>(null);
 
@@ -1149,6 +1182,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
         setState({
           nadia: normalizeNadia(loadedState.nadia, def.nadia!),
           box0: normalizeBox0(loadedState.box0, def.box0!),
+          scaletta: normalizeScalettaConfig(loadedState.scaletta, def.scaletta!),
           gioco1: {
             titolo: loadedState.gioco1?.titolo !== undefined ? loadedState.gioco1.titolo : def.gioco1.titolo,
             sottotitolo: loadedState.gioco1?.sottotitolo !== undefined ? loadedState.gioco1.sottotitolo : def.gioco1.sottotitolo,
@@ -1818,10 +1852,38 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
           setupStateUpdate: cleanState,
         });
       }
-      showToast(toastMsg);
+      if (toastMsg) {
+        showToast(toastMsg);
+      }
     } catch (e) {
       console.error('Failed to save setup:', e);
       showToast('❌ Errore durante il salvataggio dei dati');
+    }
+  };
+
+  const persistScalettaQuietly = async (nextScaletta: ScalettaConfig) => {
+    try {
+      const nextState: QuizSetupState = {
+        ...stateRef.current,
+        scaletta: nextScaletta,
+      };
+      const cleanState = sanitizeSetupStateWithKnownAssets(nextState);
+      await saveSetupStateDb(cleanState);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(cleanState));
+      } catch {}
+      if ((window as any).electron?.writeSetupFile) {
+        try {
+          await (window as any).electron.writeSetupFile(cleanState);
+        } catch {}
+      }
+      if ((window as any).electron?.broadcastState) {
+        (window as any).electron.broadcastState({
+          setupStateUpdate: cleanState,
+        });
+      }
+    } catch (e) {
+      console.warn('Errore auto-salvataggio scaletta:', e);
     }
   };
 
@@ -2503,6 +2565,23 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
         {/* ==================== BOX: SCALETTA DELLA SERATA ==================== */}
         <ScalettaSerataBox
           state={state}
+          value={state.scaletta}
+          onChange={(nextScaletta) => {
+            setState((prev) => ({
+              ...prev,
+              scaletta: nextScaletta,
+            }));
+          }}
+          onSave={async (nextScaletta, toastMsg) => {
+            const nextState: QuizSetupState = {
+              ...stateRef.current,
+              scaletta: nextScaletta,
+            };
+            await persistSetupState(nextState, toastMsg || '💾 Scaletta salvata!');
+          }}
+          onQuietPersist={(nextScaletta) => {
+            void persistScalettaQuietly(nextScaletta);
+          }}
           onOpenPrintWindow={(htmlDoc) => openPrintFallbackWindow(htmlDoc, 1080, 820, true)}
           onToast={showToast}
         />

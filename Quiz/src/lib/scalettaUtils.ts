@@ -24,6 +24,7 @@ export interface ScalettaSection {
   boxNum: number;
   title: string;
   subtitle: string;
+  note?: string;
   accentClass: string;
   badgeText: string;
   startSec: number;
@@ -46,6 +47,19 @@ export interface ScalettaOptions {
   startTime: string; // "HH:MM", default "20:30"
   breakMinutes?: number;
   customDurations?: Record<string, number>;
+  box0Note?: string;
+  pausaNote?: string;
+}
+
+export interface ScalettaConfig {
+  isGenerated: boolean;
+  startTime: string;
+  breakMinutes: number;
+  mediaDurations: Record<string, number>;
+  customDurations: Record<string, number>;
+  box0Note?: string;
+  pausaNote?: string;
+  savedAt?: string;
 }
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|gif|svg|webp|bmp|avif)($|\?)/i;
@@ -560,11 +574,13 @@ export function buildScaletta(
       });
     }
 
+    const box0NoteTrimmed = (options.box0Note || '').trim();
     sections.push({
       id: 'section_box0',
       boxNum: 0,
       title: 'BOX 0 — Apertura, Sigle & Regolamento',
       subtitle: '7 passaggi introduttivi della serata',
+      note: box0NoteTrimmed || undefined,
       accentClass: 'border-indigo-500/40 bg-indigo-950/20',
       badgeText: 'Introduzione',
       startSec: b0Start,
@@ -700,6 +716,7 @@ export function buildScaletta(
 
   // ==================== PAUSA INTERMEDIA OPZIONALE ====================
   const breakMinutes = Math.max(0, Math.round(options.breakMinutes || 0));
+  const pausaNoteTrimmed = (options.pausaNote || '').trim();
   if (breakMinutes > 0) {
     const pStart = cursorSec;
     const pItems: ScalettaItem[] = [];
@@ -708,7 +725,7 @@ export function buildScaletta(
       boxNum: 99,
       icon: '☕',
       title: 'Pausa tra Fase 1 e Fase 2',
-      subtitle: 'Intervallo libero / aggiornamento classifica',
+      subtitle: pausaNoteTrimmed || 'Intervallo libero / aggiornamento classifica',
       durationSec: breakMinutes * 60,
       sourceKind: 'fixed',
       sourceLabel: `Pausa impostata (${breakMinutes} min)`,
@@ -718,6 +735,7 @@ export function buildScaletta(
       boxNum: 99,
       title: 'PAUSA INTERMEDIA',
       subtitle: `${breakMinutes} minuti di pausa`,
+      note: pausaNoteTrimmed || undefined,
       accentClass: 'border-amber-500/40 bg-amber-950/15',
       badgeText: 'Pausa',
       startSec: pStart,
@@ -923,6 +941,9 @@ export function buildScalettaPlainText(scaletta: ScalettaResult): string {
     lines.push(
       `[${formatClockTime(sec.startSec)} – ${formatClockTime(sec.endSec)}] ${sec.title} (${formatDurationCompact(sec.durationSec)})`
     );
+    if (sec.note) {
+      lines.push(`  📝 Note: ${sec.note.replace(/\s*\n\s*/g, ' | ')}`);
+    }
     for (const item of sec.items) {
       lines.push(
         `  • ${formatClockTime(item.startSec)} → ${formatClockTime(item.endSec)} (${formatDurationClock(item.durationSec)}) ${item.title}${item.subtitle ? ` — ${item.subtitle}` : ''}`
@@ -955,6 +976,7 @@ export function buildScalettaPrintHtml(scaletta: ScalettaResult): string {
             <span>(${formatDurationCompact(sec.durationSec)})</span>
           </div>
         </div>
+        ${sec.note ? `<div class="sec-note"><strong>📝 Note:</strong> ${esc(sec.note).replace(/\n/g, '<br/>')}</div>` : ''}
         <table>
           <thead>
             <tr>
@@ -1000,6 +1022,7 @@ export function buildScalettaPrintHtml(scaletta: ScalettaResult): string {
     .pill { background: #f4f4f5; border: 1px solid #d4d4d8; border-radius: 6px; padding: 6px 10px; }
     .sec { margin-bottom: 16px; page-break-inside: avoid; }
     .sec-head { display: flex; justify-content: space-between; align-items: center; background: #18181b; color: #fff; padding: 7px 10px; border-radius: 6px 6px 0 0; font-size: 12px; }
+    .sec-note { background: #fffbeb; border: 1px solid #d4d4d8; border-top: none; padding: 6px 10px; font-size: 10.5px; color: #78350f; }
     .badge { display: inline-block; background: #d24726; color: #fff; font-size: 9px; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; margin-right: 8px; }
     .sec-time { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 700; }
     .sec-time span { font-weight: 400; opacity: 0.75; margin-left: 6px; font-size: 10px; }
@@ -1028,4 +1051,178 @@ export function buildScalettaPrintHtml(scaletta: ScalettaResult): string {
   ${sectionsHtml}
 </body>
 </html>`;
+}
+
+export function buildScalettaFromSetupState(state: QuizSetupState | null | undefined): ScalettaResult | null {
+  const cfg = state?.scaletta;
+  if (!state || !cfg?.isGenerated) return null;
+  return buildScaletta(state, cfg.mediaDurations || {}, {
+    startTime: cfg.startTime || '20:30',
+    breakMinutes: cfg.breakMinutes || 0,
+    customDurations: cfg.customDurations || {},
+    box0Note: cfg.box0Note || '',
+    pausaNote: cfg.pausaNote || '',
+  });
+}
+
+export function resolveCurrentScalettaItemId(params: {
+  activeBox: number;
+  activeQuestion: number;
+  nadiaActive?: boolean;
+  nadiaQuestionId?: string;
+  scaletta: ScalettaResult | null;
+}): string | null {
+  const { activeBox, activeQuestion, nadiaActive, nadiaQuestionId, scaletta } = params;
+  if (!scaletta) return null;
+
+  const allItems = scaletta.sections.flatMap((s) => s.items);
+  const hasId = (id: string) => allItems.some((it) => it.id === id);
+
+  if (nadiaActive && nadiaQuestionId) {
+    const nadiaId = `nadia_${nadiaQuestionId}`;
+    if (hasId(nadiaId)) return nadiaId;
+  }
+
+  if (activeBox === 0) {
+    const box0Ids: Record<number, string> = {
+      1: 'box0_scenetta',
+      2: 'box0_presigla',
+      3: 'box0_sigla',
+      4: 'box0_squadre',
+      5: 'box0_pulsantiera',
+      6: 'box0_spiegazione',
+      7: 'box0_nadia',
+    };
+    const id = box0Ids[activeQuestion];
+    if (id && hasId(id)) return id;
+  }
+
+  if (activeQuestion === 0) {
+    const spId = `box${activeBox}_spiegazione`;
+    if (hasId(spId)) return spId;
+  }
+
+  if (activeBox === 1 || activeBox === 2 || activeBox === 4) {
+    const qId = `box${activeBox}_q${activeQuestion}`;
+    if (hasId(qId)) return qId;
+  }
+
+  if (activeBox === 3) {
+    const mId = `box3_m${activeQuestion}`;
+    if (hasId(mId)) return mId;
+  }
+
+  if (activeBox === 5) {
+    if (activeQuestion >= 1 && hasId('box5_domande_finale')) {
+      return 'box5_domande_finale';
+    }
+    if (hasId('box5_spiegazione')) return 'box5_spiegazione';
+  }
+
+  const section = scaletta.sections.find((s) => s.boxNum === activeBox);
+  if (section && section.items.length > 0) {
+    return section.items[0].id;
+  }
+
+  return allItems[0]?.id || null;
+}
+
+export interface ScalettaTimingStatus {
+  clockStr: string;
+  clockWithSecStr: string;
+  deltaSec: number; // >0 = ritardo, <0 = anticipo, 0 = in orario
+  status: 'late' | 'early' | 'ontime';
+  deltaLabel: string;
+  currentItem: ScalettaItem | null;
+  projectedEndSec: number;
+}
+
+export function formatDelayCompact(deltaSec: number): string {
+  const abs = Math.abs(Math.round(deltaSec));
+  if (abs < 10) return 'IN ORARIO';
+  const sign = deltaSec > 0 ? '+' : '-';
+  const hh = Math.floor(abs / 3600);
+  const mm = Math.floor((abs % 3600) / 60);
+  const ss = abs % 60;
+  if (hh > 0) {
+    return `${sign}${hh}h ${String(mm).padStart(2, '0')}m`;
+  }
+  return `${sign}${mm}:${String(ss).padStart(2, '0')}`;
+}
+
+export function computeScalettaTimingStatus(params: {
+  scaletta: ScalettaResult;
+  currentItemId: string | null;
+  nowDate?: Date;
+  itemEnteredAtMs?: number | null;
+}): ScalettaTimingStatus {
+  const { scaletta, currentItemId, itemEnteredAtMs } = params;
+  const now = params.nowDate || new Date();
+
+  const hh = now.getHours();
+  const mm = now.getMinutes();
+  const ss = now.getSeconds();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const clockStr = `${pad(hh)}:${pad(mm)}`;
+  const clockWithSecStr = `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+
+  const rawNowSec = hh * 3600 + mm * 60 + ss;
+  // Gestisce il passaggio dopo la mezzanotte se la serata è iniziata nel pomeriggio/sera
+  const adjustedNowSec =
+    scaletta.startSec >= 12 * 3600 && rawNowSec < scaletta.startSec - 6 * 3600
+      ? rawNowSec + 86400
+      : rawNowSec;
+
+  const allItems = scaletta.sections.flatMap((s) => s.items);
+  const currentItem =
+    (currentItemId ? allItems.find((it) => it.id === currentItemId) : null) ||
+    allItems[0] ||
+    null;
+
+  if (!currentItem) {
+    return {
+      clockStr,
+      clockWithSecStr,
+      deltaSec: 0,
+      status: 'ontime',
+      deltaLabel: 'IN ORARIO',
+      currentItem: null,
+      projectedEndSec: scaletta.endSec,
+    };
+  }
+
+  let deltaSec = 0;
+  const validEnteredAt =
+    typeof itemEnteredAtMs === 'number' &&
+    Number.isFinite(itemEnteredAtMs) &&
+    itemEnteredAtMs > 0 &&
+    now.getTime() - itemEnteredAtMs >= -5000 &&
+    now.getTime() - itemEnteredAtMs < 12 * 3600 * 1000;
+
+  if (validEnteredAt) {
+    const elapsedInItemSec = Math.max(0, Math.floor((now.getTime() - itemEnteredAtMs!) / 1000));
+    const plannedTargetSec = Math.min(currentItem.startSec + elapsedInItemSec, currentItem.endSec);
+    deltaSec = adjustedNowSec - plannedTargetSec;
+  } else {
+    if (adjustedNowSec < currentItem.startSec) {
+      deltaSec = adjustedNowSec - currentItem.startSec;
+    } else if (adjustedNowSec <= currentItem.endSec) {
+      deltaSec = 0;
+    } else {
+      deltaSec = adjustedNowSec - currentItem.endSec;
+    }
+  }
+
+  const status: 'late' | 'early' | 'ontime' =
+    deltaSec >= 15 ? 'late' : deltaSec <= -15 ? 'early' : 'ontime';
+
+  return {
+    clockStr,
+    clockWithSecStr,
+    deltaSec,
+    status,
+    deltaLabel: formatDelayCompact(deltaSec),
+    currentItem,
+    projectedEndSec: scaletta.endSec + deltaSec,
+  };
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, Component, type ErrorInfo, type ReactNode } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, Component, type ErrorInfo, type ReactNode } from 'react';
 import PasswordPresceltiBoard from '../Gioco password_prescelti_Board';
 import MilleEUnaNadiaBoard from '../components/MilleEUnaNadiaBoard';
 import { useSyncedState } from '../hooks/useSyncedState';
@@ -11,6 +11,13 @@ import { formatScoreNumber } from '../lib/formatUtils';
 import { assetUrl } from '../lib/assetUrl';
 import { getNadiaQuestionOrder, isValidNadiaOrder } from '../lib/nadiaUtils';
 import { getPasswordBox3StarterIdx, getPasswordTurnSequence } from '../lib/passwordUtils';
+import {
+  buildScalettaFromSetupState,
+  computeScalettaTimingStatus,
+  formatClockTime,
+  resolveCurrentScalettaItemId,
+  type ScalettaResult,
+} from '../lib/scalettaUtils';
 import StageViewport from '../components/StageViewport';
 import { STAGE_W, STAGE_H } from '../hooks/useStageBox';
 import DjLaunchpadPanel from '../components/DjLaunchpadPanel';
@@ -343,6 +350,7 @@ function IpadContent() {
               slides: serverSlides,
               localStorage: serverLocalStorage,
               activeSlide: serverActiveSlide,
+              setupConfig: serverSetupConfig,
               launchpadState,
               launchpadPads: serverLaunchpadPads,
             } = msg.data;
@@ -351,6 +359,9 @@ function IpadContent() {
             }
             if (serverActiveSlide !== undefined) {
               setActiveSlide(serverActiveSlide);
+            }
+            if (serverSetupConfig) {
+              setSetupState(serverSetupConfig);
             }
             if (launchpadState) {
               if (Array.isArray(launchpadState.playingPadIds)) {
@@ -413,12 +424,15 @@ function IpadContent() {
               }
             }
           } else if (msg.type === 'state-update') {
-            const { slides: serverSlides, activeSlide: serverActiveSlide } = msg.data;
+            const { slides: serverSlides, activeSlide: serverActiveSlide, setupStateUpdate } = msg.data;
             if (serverSlides) {
               setSlides(serverSlides);
             }
             if (serverActiveSlide !== undefined) {
               setActiveSlide(serverActiveSlide);
+            }
+            if (setupStateUpdate) {
+              setSetupState(setupStateUpdate);
             }
           } else if (msg.type === 'local-storage-update') {
             const { key, value } = msg.data;
@@ -549,6 +563,92 @@ function IpadContent() {
     `playstate_nadia_order_${nadiaQuestionId}`,
     [0, 1, 2]
   );
+
+  // Stati sincronizzati per orario & ritardo sulla scaletta
+  const [syncedActiveBox] = useSyncedState<number>('playstate_active_box', 0);
+  const [syncedActiveQuestion] = useSyncedState<number>('playstate_active_question', 1);
+  const [syncedScalettaSnapshot] = useSyncedState<ScalettaResult | null>('playstate_scaletta_snapshot', null);
+  const [syncedScalettaStepKey] = useSyncedState<string>('playstate_scaletta_step_key', '');
+  const [syncedScalettaStepEnteredAt] = useSyncedState<number | null>('playstate_scaletta_step_entered_at', null);
+
+  const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
+  const [showScalettaPopover, setShowScalettaPopover] = useState<boolean>(false);
+  const localStepEntryRef = useRef<{ key: string; at: number }>({ key: '', at: Date.now() });
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTickMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const effectiveScaletta = useMemo(
+    () => syncedScalettaSnapshot || buildScalettaFromSetupState(setupState),
+    [syncedScalettaSnapshot, setupState]
+  );
+
+  const currentScalettaItemId = useMemo(
+    () =>
+      resolveCurrentScalettaItemId({
+        activeBox: Number.isFinite(syncedActiveBox) ? syncedActiveBox : 0,
+        activeQuestion: Number.isFinite(syncedActiveQuestion) ? syncedActiveQuestion : 1,
+        nadiaActive,
+        nadiaQuestionId,
+        scaletta: effectiveScaletta,
+      }),
+    [syncedActiveBox, syncedActiveQuestion, nadiaActive, nadiaQuestionId, effectiveScaletta]
+  );
+
+  useEffect(() => {
+    const fallbackKey = currentScalettaItemId || `box${syncedActiveBox}_q${syncedActiveQuestion}`;
+    if (localStepEntryRef.current.key !== fallbackKey) {
+      localStepEntryRef.current = { key: fallbackKey, at: Date.now() };
+    }
+  }, [currentScalettaItemId, syncedActiveBox, syncedActiveQuestion]);
+
+  const scalettaTiming = useMemo(() => {
+    const nowDate = new Date(nowTickMs);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const clockStr = `${pad(nowDate.getHours())}:${pad(nowDate.getMinutes())}`;
+    const clockWithSecStr = `${clockStr}:${pad(nowDate.getSeconds())}`;
+
+    if (!effectiveScaletta) {
+      return {
+        hasScaletta: false as const,
+        clockStr,
+        clockWithSecStr,
+      };
+    }
+
+    const expectedKey = currentScalettaItemId || `box${syncedActiveBox}_q${syncedActiveQuestion}`;
+    const useSyncedEntry =
+      syncedScalettaStepKey === expectedKey &&
+      typeof syncedScalettaStepEnteredAt === 'number' &&
+      syncedScalettaStepEnteredAt > 0;
+    const enteredAtMs = useSyncedEntry
+      ? syncedScalettaStepEnteredAt
+      : localStepEntryRef.current.key === expectedKey
+      ? localStepEntryRef.current.at
+      : null;
+
+    const timing = computeScalettaTimingStatus({
+      scaletta: effectiveScaletta,
+      currentItemId: currentScalettaItemId,
+      nowDate,
+      itemEnteredAtMs: enteredAtMs,
+    });
+
+    return {
+      hasScaletta: true as const,
+      ...timing,
+    };
+  }, [
+    nowTickMs,
+    effectiveScaletta,
+    currentScalettaItemId,
+    syncedActiveBox,
+    syncedActiveQuestion,
+    syncedScalettaStepKey,
+    syncedScalettaStepEnteredAt,
+  ]);
 
   const effectiveNadiaSetup = setupState?.nadia || null;
   const effectiveNadiaQuestion = (effectiveNadiaSetup?.domande || []).find((d: any) => d.id === nadiaQuestionId) || effectiveNadiaSetup?.domande?.[0] || null;
@@ -855,7 +955,7 @@ function IpadContent() {
   };
 
   return (
-    <div className="w-full h-dvh bg-slate-950 text-white flex flex-col overflow-hidden font-sans select-none">
+    <div className="w-full h-dvh bg-slate-950 text-white flex flex-col overflow-hidden font-sans select-none relative">
       {/* CSS per Animazione di Lampeggio Buzzer Conduttore */}
       <style>{`
         @keyframes ipad-blink {
@@ -879,10 +979,49 @@ function IpadContent() {
       {/* 1. SEZIONE SUPERIORE: Box Punteggi e Squadre (20% altezza, 100% larghezza) */}
       {/* ========================================================================= */}
       <div className="w-full h-[20%] grid grid-cols-3 border-b-2 border-slate-800 bg-slate-950 shrink-0 select-none relative z-20 overflow-hidden">
-        {/* Pillola discreta per lo stato di connessione */}
-        <div className="absolute top-2 right-2 z-30 pointer-events-none flex items-center gap-1.5 bg-black/60 backdrop-blur px-2.5 py-0.5 rounded-full border border-white/10 text-[9px] font-semibold text-slate-300">
-          <span className={`w-2 h-2 rounded-full ${wsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-red-400'}`} />
-          <span>{wsConnected ? 'LIVE' : 'OFFLINE'}</span>
+        {/* Pillola discreta con orario, ritardo scaletta e stato connessione */}
+        <div className="absolute top-2 right-2 z-30 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowScalettaPopover((prev) => !prev)}
+            title="Orario attuale e ritardo rispetto alla scaletta (tocca per dettagli)"
+            className={`flex items-center gap-1.5 bg-black/75 backdrop-blur px-2 py-0.5 rounded-full border text-[10px] font-bold tabular-nums cursor-pointer transition-all active:scale-95 ${
+              !scalettaTiming.hasScaletta
+                ? 'border-white/15 text-slate-200'
+                : scalettaTiming.status === 'late'
+                ? 'border-red-400/60 text-red-100 shadow-[0_0_10px_rgba(239,68,68,0.35)]'
+                : scalettaTiming.status === 'early'
+                ? 'border-cyan-400/50 text-cyan-100'
+                : 'border-emerald-400/50 text-emerald-100'
+            }`}
+          >
+            <span className="font-mono text-white">🕒 {scalettaTiming.clockWithSecStr}</span>
+            {scalettaTiming.hasScaletta && (
+              <>
+                <span className="text-white/30">|</span>
+                <span
+                  className={`font-mono font-black ${
+                    scalettaTiming.status === 'late'
+                      ? 'text-red-400'
+                      : scalettaTiming.status === 'early'
+                      ? 'text-cyan-300'
+                      : 'text-emerald-400'
+                  }`}
+                >
+                  {scalettaTiming.status === 'late'
+                    ? `RIT ${scalettaTiming.deltaLabel}`
+                    : scalettaTiming.status === 'early'
+                    ? `ANT ${scalettaTiming.deltaLabel}`
+                    : scalettaTiming.deltaLabel}
+                </span>
+              </>
+            )}
+          </button>
+
+          <div className="pointer-events-none flex items-center gap-1.5 bg-black/60 backdrop-blur px-2 py-0.5 rounded-full border border-white/10 text-[9px] font-semibold text-slate-300">
+            <span className={`w-2 h-2 rounded-full ${wsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-red-400'}`} />
+            <span>{wsConnected ? 'LIVE' : 'OFFLINE'}</span>
+          </div>
         </div>
 
         {/* Pulsante rapido Launchpad / Gioco su iPad */}
@@ -973,6 +1112,76 @@ function IpadContent() {
           {renderTeamBonuses(0, isS1Booked)}
         </div>
       </div>
+
+      {/* Popover dettagliato scaletta al tocco sulla pillola orario */}
+      {showScalettaPopover && (
+        <div
+          className="fixed inset-0 z-40"
+          onClick={() => setShowScalettaPopover(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute top-10 right-2 w-72 bg-slate-900/95 backdrop-blur-md border border-white/15 rounded-xl p-3 shadow-2xl text-xs space-y-2 z-50"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
+              <span className="font-black text-amber-300 uppercase tracking-wider text-[11px]">
+                📅 Stato Scaletta
+              </span>
+              <span className="font-mono font-bold text-white">{scalettaTiming.clockWithSecStr}</span>
+            </div>
+
+            {scalettaTiming.hasScaletta && effectiveScaletta ? (
+              <div className="space-y-1.5 text-[11px]">
+                {scalettaTiming.currentItem && (
+                  <div className="bg-black/40 rounded-lg p-2 border border-white/10">
+                    <div className="text-slate-400 text-[10px]">Passaggio attuale</div>
+                    <div className="font-bold text-white truncate">
+                      {scalettaTiming.currentItem.icon} {scalettaTiming.currentItem.title}
+                    </div>
+                    <div className="text-[10px] font-mono text-amber-300 mt-0.5">
+                      Previsto: {formatClockTime(scalettaTiming.currentItem.startSec)} –{' '}
+                      {formatClockTime(scalettaTiming.currentItem.endSec)}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between bg-black/30 rounded-lg px-2.5 py-1.5 border border-white/5">
+                  <span className="text-slate-400">Scostamento</span>
+                  <span
+                    className={`font-mono font-black ${
+                      scalettaTiming.status === 'late'
+                        ? 'text-red-400'
+                        : scalettaTiming.status === 'early'
+                        ? 'text-cyan-300'
+                        : 'text-emerald-400'
+                    }`}
+                  >
+                    {scalettaTiming.status === 'late'
+                      ? `${scalettaTiming.deltaLabel} in ritardo`
+                      : scalettaTiming.status === 'early'
+                      ? `${scalettaTiming.deltaLabel} in anticipo`
+                      : 'In orario'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between bg-black/30 rounded-lg px-2.5 py-1.5 border border-white/5">
+                  <span className="text-slate-400">Fine stimata</span>
+                  <span className="font-mono font-bold text-white">
+                    {formatClockTime(scalettaTiming.projectedEndSec)}{' '}
+                    <span className="text-slate-400 font-normal">
+                      (prev. {formatClockTime(effectiveScaletta.endSec)})
+                    </span>
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="text-[11px] text-slate-400 leading-relaxed">
+                Nessuna scaletta salvata. Genera e salva la scaletta nel Setup (Pagina 0) per vedere il ritardo in tempo reale.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* 2. SEZIONE CENTRALE: Grafica del Gioco con Soluzioni (60% altezza)         */}

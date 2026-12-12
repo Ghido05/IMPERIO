@@ -190,6 +190,24 @@
     "gioco4Titolo": "",
     "gioco5Titolo": ""
   },
+  "scaletta": {
+    "isGenerated": true,
+    "startTime": "20:30",
+    "breakMinutes": 10,
+    "mediaDurations": {
+      "/Audio/Spiegazioni/spiegazione_fasi_audio.mp3": 50,
+      "/Audio/Spiegazioni/Spiegazione_nadia.mp3": 18,
+      "/Audio/Spiegazioni/Spiegazione_box1.mp3": 22,
+      "/Audio/Spiegazioni/Spiegazione_box2.mp3": 33,
+      "/Audio/Spiegazioni/Spiegazione_box3.mp3": 26,
+      "/Audio/Spiegazioni/Spiegazione_box4.mp3": 28,
+      "/Audio/Spiegazioni/Spiegazione_box5.mp3": 76
+    },
+    "customDurations": {},
+    "box0Note": "",
+    "pausaNote": "Nel mentre si scelgono le 3 persone per squadra che saranno i prescelti per il gioco 3, così andranno dietro il palco e potranno cominciare a studiare le parole",
+    "savedAt": "2026-12-12T11:08:50.106Z"
+  },
   "gioco1": {
     "titolo": "IL MIO NOME è NESSUNO",
     "sottotitolo": "Musica & Immagini",
@@ -676,7 +694,7 @@
             "EMILIA ROMAGNA",
             "TOSCANA",
             "SARDEGNA",
-            "ABBRUZZO"
+            "ABRUZZO"
           ],
           "indizi": [
             "\"PIEDISTALLI\"",
@@ -1430,8 +1448,8 @@
       {
         "numero": 5,
         "tempo": "passato",
-        "testo": "Dopo essere apparso per due volte in casa, in mezzo ai discepoli, dove appare gesu per la terza volta secondo il vangelo di Giovanni?",
-        "risposta": "MARE DI TIBERIADE(CONTROLLA DISCEPOLI DI EMMAUS)"
+        "testo": "Secondo il vangelo di Giovanni, dopo essere apparso per due volte in casa, in mezzo ai discepoli, dove appare Gesù per la terza volta?",
+        "risposta": "MARE DI TIBERIADE (appare mentre Pietro, Natanaele, i figli di Zebedeo e altri due discepoli andavano a pescare)"
       },
       {
         "numero": 6,

@@ -31,6 +31,10 @@ import {
   getPasswordBox3StarterIdx,
   getPasswordTurnSequence,
 } from '../lib/passwordUtils';
+import {
+  buildScalettaFromSetupState,
+  resolveCurrentScalettaItemId,
+} from '../lib/scalettaUtils';
 
 function syncLocalStorageKeyNow(key: string, value: unknown) {
   const stringified = JSON.stringify(value);
@@ -903,12 +907,54 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
 
   // Stati per Mille e una Nadia
   const [nadiaActive] = useSyncedState<boolean>('playstate_nadia_active', false);
+  const [nadiaQuestionId] = useSyncedState<string>('playstate_nadia_question_id', '');
   const [nadiaStep, setNadiaStep] = useSyncedState<number>('playstate_nadia_step', 0);
   const [nadiaSolutionShown, setNadiaSolutionShown] = useSyncedState<boolean>('playstate_nadia_solution_shown', false);
   const [nadiaBookedTeam, setNadiaBookedTeam] = useSyncedState<number | null>('playstate_nadia_booked_team', null);
   const [nadiaAssignedTeam, setNadiaAssignedTeam] = useSyncedState<number | null>('playstate_nadia_assigned_team', null);
   const [, setNadiaErrorTrigger] = useSyncedState<number>('playstate_nadia_error_trigger', 0);
   const [nadiaExcludedTeams, setNadiaExcludedTeams] = useSyncedState<number[]>('playstate_nadia_excluded_teams', []);
+
+  const scalettaSnapshot = useMemo(
+    () => buildScalettaFromSetupState(setupState),
+    [setupState]
+  );
+
+  // Sincronizza lo snapshot leggero della scaletta salvata per l'iPad (evita limiti quota di localStorage)
+  useEffect(() => {
+    if (scalettaSnapshot) {
+      syncLocalStorageKeyNow('playstate_scaletta_snapshot', scalettaSnapshot);
+    } else if (localStorage.getItem('playstate_scaletta_snapshot') !== null) {
+      localStorage.removeItem('playstate_scaletta_snapshot');
+      window.dispatchEvent(new CustomEvent('local-storage-update', {
+        detail: { key: 'playstate_scaletta_snapshot', value: null }
+      }));
+    }
+  }, [scalettaSnapshot]);
+
+  // Registra il timestamp di ingresso nello step corrente della scaletta per il calcolo ritardo su iPad
+  useEffect(() => {
+    const resolvedId = resolveCurrentScalettaItemId({
+      activeBox,
+      activeQuestion,
+      nadiaActive,
+      nadiaQuestionId,
+      scaletta: scalettaSnapshot,
+    });
+    const stepKey = resolvedId || `box${activeBox}_q${activeQuestion}`;
+    let existingKey: string | null = null;
+    try {
+      const raw = localStorage.getItem('playstate_scaletta_step_key');
+      existingKey = raw ? JSON.parse(raw) : null;
+    } catch {
+      existingKey = localStorage.getItem('playstate_scaletta_step_key');
+    }
+    const existingEnteredAt = localStorage.getItem('playstate_scaletta_step_entered_at');
+    if (existingKey !== stepKey || !existingEnteredAt) {
+      syncLocalStorageKeyNow('playstate_scaletta_step_key', stepKey);
+      syncLocalStorageKeyNow('playstate_scaletta_step_entered_at', Date.now());
+    }
+  }, [activeBox, activeQuestion, nadiaActive, nadiaQuestionId, scalettaSnapshot]);
   const nadiaAudioRef = useRef<HTMLAudioElement | null>(null);
   const nadiaAudioTokenRef = useRef<number>(0);
   const preloadedJingleAudioRef = useRef<{ url: string; audio: HTMLAudioElement } | null>(null);

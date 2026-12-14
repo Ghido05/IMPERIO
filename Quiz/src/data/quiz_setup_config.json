@@ -160,7 +160,7 @@
       "titolo": "PRESENTAZIONE SQUADRE",
       "sottotitolo": "I contendenti di IMPERIO",
       "sfondo": "",
-      "musicaIngresso": "/Audio/strumenti/ingresso coppa_allIWantForCristhmasIsYou.mp3",
+      "musicaIngresso": "/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3",
       "notePresentatore": "Presentazione ufficiale delle tre squadre e ingresso solenne della Coppa."
     },
     "provaPulsantiera": {
@@ -192,7 +192,7 @@
   },
   "scaletta": {
     "isGenerated": true,
-    "startTime": "20:30",
+    "startTime": "20:45",
     "breakMinutes": 10,
     "mediaDurations": {
       "/Audio/Spiegazioni/spiegazione_fasi_audio.mp3": 50,
@@ -206,16 +206,16 @@
     "customDurations": {},
     "box0Note": "",
     "pausaNote": "Nel mentre si scelgono le 3 persone per squadra che saranno i prescelti per il gioco 3, così andranno dietro il palco e potranno cominciare a studiare le parole",
-    "savedAt": "2026-12-12T11:08:50.106Z"
+    "savedAt": "2026-12-13T12:27:57.486Z"
   },
   "gioco1": {
     "titolo": "IL MIO NOME è NESSUNO",
     "sottotitolo": "Musica & Immagini",
-    "selectedQuestion": 1,
+    "selectedQuestion": 0,
     "videoSpiegazione": "",
     "sfondoSpiegazione": "/Mappa/spiegazione_box1_ambientazione.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box1.mp3",
-    "audioTransizione": "/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a",
+    "audioTransizione": "/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3",
     "questions": {
       "1": {
         "tipo": "canzone",
@@ -559,11 +559,11 @@
   "gioco2": {
     "titolo": "LA SCALATA DEI CRISTALLI",
     "sottotitolo": "Classifica & Classifica Musicale",
-    "selectedQuestion": 3,
+    "selectedQuestion": 0,
     "videoSpiegazione": "",
     "sfondoSpiegazione": "/Icone/sfondi/sfondo_box2_cristalli.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box2.mp3",
-    "audioTransizione": "/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a",
+    "audioTransizione": "/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3?v=1797282781599",
     "questions": {
       "1": {
         "tipo": "canzone",
@@ -904,7 +904,7 @@
     "videoSpiegazione": "",
     "sfondoSpiegazione": "/Icone/sfondi/sfondo_box3_forzieri.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box3.mp3",
-    "audioTransizione": "/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a",
+    "audioTransizione": "/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3?v=1797282793539",
     "questions": {
       "1": {
         "sfondo": "/Icone/sfondi/3_1_superereoi.png",
@@ -985,7 +985,7 @@
       },
       "2": {
         "sfondo": "/Icone/sfondi/3_2_dolci.jpg",
-        "musicaIntro": "",
+        "musicaIntro": "/Audio/strumenti/3_2_intro_FRAGOLE PANNA CHAMPAGNE (SONG DOLCI).mp3",
         "squadra1": [
           {
             "parola": "TORTA DI MELE"
@@ -1062,7 +1062,7 @@
       },
       "3": {
         "sfondo": "/Icone/sfondi/3_3_programmiTV.jpg",
-        "musicaIntro": "",
+        "musicaIntro": "/Audio/strumenti/3_3MEDLEY PROGRAMMI TELEVISIVI.mp3",
         "squadra1": [
           {
             "parola": "GRANDE FRATELLO"
@@ -1120,7 +1120,7 @@
         "bussolotti": {
           "immagine_premio": "/Icone/premio_bonus.png",
           "schede_2_posto": [
-            "vuoto",
+            "2000",
             "bonus",
             "vuoto"
           ],
@@ -1413,7 +1413,7 @@
     "videoSpiegazione": "",
     "sfondoSpiegazione": "/Icone/sfondi/sfondo_box4_orologi_tempo.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box4.mp3",
-    "audioTransizione": "/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a"
+    "audioTransizione": "/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3?v=1797282808594"
   },
   "gioco5": {
     "titolo": "TERMOPILI — SCONTRO FINALE",
@@ -1546,7 +1546,7 @@
     "videoSpiegazione": "",
     "sfondoSpiegazione": "/Icone/sfondi/sfondo_box5_arena_acqua.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box5.mp3",
-    "audioTransizione": "/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a"
+    "audioTransizione": "/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3?v=1797282819894"
   },
   "punteggi": {
     "sfondo": "/Icone/sfondi/sfondo_generale_torneo.jpg",

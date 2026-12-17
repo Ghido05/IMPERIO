@@ -211,6 +211,7 @@ export interface NadiaQuestionItem {
   targetBox: number; // 1..5
   targetQuestion: number; // numero domanda o frase nel box
   ordineRisposte?: NadiaAnswerOrder; // Ordine fisso delle 3 risposte [origIdxA, origIdxB, origIdxC]
+  notePresentatore?: string; // Note per il presentatore (visibili solo nel PDF riepilogo)
 }
 
 export interface NadiaSetup {
@@ -263,7 +264,7 @@ export interface QuizSetupState {
 }
 
 const STORAGE_KEY = 'imperio_quiz_setup_config_v1';
-export const DEFAULT_MAPPA_TRANSIZIONE_AUDIO = '/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a';
+export const DEFAULT_MAPPA_TRANSIZIONE_AUDIO = '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3';
 
 export function createDefaultGioco1Question(): Gioco1Question {
   return {
@@ -343,7 +344,7 @@ Per non delegittimare il percorso che intraprenderemo, la squadra con più punti
 export function createDefaultBox0Setup(): Box0Setup {
   return {
     scenetta: {
-      sfondo: '',
+      sfondo: '/Icone/sfondi/0_1_scenetta_sala_chirurgica.jpg',
       titolo: 'IMPERIO VIII',
       sottotitolo: 'I Prodromi dello Scontro',
       testo: DEFAULT_BOX0_RULES,
@@ -355,7 +356,7 @@ export function createDefaultBox0Setup(): Box0Setup {
       titolo: 'PRESENTAZIONE SQUADRE',
       sottotitolo: 'I contendenti di IMPERIO',
       sfondo: '',
-      musicaIngresso: '/Audio/ingresso_coppa.mp3',
+      musicaIngresso: '/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3',
       notePresentatore: 'Presentazione ufficiale delle tre squadre e ingresso solenne della Coppa.',
     },
     provaPulsantiera: {
@@ -404,7 +405,7 @@ export function normalizeBox0(raw: any, def: Box0Setup): Box0Setup {
       titolo: raw.presentazioneSquadre?.titolo || def.presentazioneSquadre?.titolo || 'PRESENTAZIONE SQUADRE',
       sottotitolo: raw.presentazioneSquadre?.sottotitolo || def.presentazioneSquadre?.sottotitolo || 'I contendenti di IMPERIO',
       sfondo: raw.presentazioneSquadre?.sfondo || def.presentazioneSquadre?.sfondo || '',
-      musicaIngresso: raw.presentazioneSquadre?.musicaIngresso || def.presentazioneSquadre?.musicaIngresso || '/Audio/ingresso_coppa.mp3',
+      musicaIngresso: raw.presentazioneSquadre?.musicaIngresso || def.presentazioneSquadre?.musicaIngresso || '/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3',
       notePresentatore: raw.presentazioneSquadre?.notePresentatore || def.presentazioneSquadre?.notePresentatore || 'Presentazione ufficiale delle tre squadre e ingresso solenne della Coppa.',
     },
     provaPulsantiera: {
@@ -488,10 +489,23 @@ function normalizeGioco3Question(rawQ: any, defQ: Gioco3Question): Gioco3Questio
     parolaBomba: rawQ.parolaBomba !== undefined ? rawQ.parolaBomba : (defQ.parolaBomba || ''),
     paroleNulle: Array.isArray(rawQ.paroleNulle) ? [rawQ.paroleNulle[0] || '', rawQ.paroleNulle[1] || ''] : defQ.paroleNulle,
     suggerimenti,
-    bussolotti: {
-      ...defQ.bussolotti!,
-      ...(rawQ.bussolotti || {})
-    },
+    bussolotti: (() => {
+      const merged = {
+        ...defQ.bussolotti!,
+        ...(rawQ.bussolotti || {})
+      };
+      const unifiedBonus =
+        merged.immagine_premio_squadra1 ||
+        merged.immagine_premio_squadra2 ||
+        merged.immagine_premio_squadra3 ||
+        'dado';
+      return {
+        ...merged,
+        immagine_premio_squadra1: unifiedBonus,
+        immagine_premio_squadra2: unifiedBonus,
+        immagine_premio_squadra3: unifiedBonus,
+      };
+    })(),
     notePresentatore: rawQ.notePresentatore !== undefined ? rawQ.notePresentatore : (defQ.notePresentatore || ''),
   };
 }
@@ -610,6 +624,7 @@ export function createDefaultNadiaQuestion(box: number = 1, q: number = 1): Nadi
     targetBox: box,
     targetQuestion: q,
     ordineRisposte: generateRandomNadiaOrder(),
+    notePresentatore: '',
   };
 }
 
@@ -628,6 +643,7 @@ export function createDefaultNadiaSetup(): NadiaSetup {
         targetBox: 1,
         targetQuestion: 1,
         ordineRisposte: getDeterministicNadiaOrder('nadia_1'),
+        notePresentatore: '',
       },
     ],
   };
@@ -650,6 +666,7 @@ export function normalizeNadia(raw: any, def: NadiaSetup): NadiaSetup {
         ordineRisposte: isValidNadiaOrder(d.ordineRisposte)
           ? ([...d.ordineRisposte] as NadiaAnswerOrder)
           : getDeterministicNadiaOrder(id),
+        notePresentatore: typeof d.notePresentatore === 'string' ? d.notePresentatore : '',
       };
     });
   } else {
@@ -1486,6 +1503,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 : `<tr><th>Opzione ${opt.letter}</th><td>${opt.letter} — ${escapeHtml(opt.text) || '—'}</td></tr>`
             )
             .join('')}
+          ${nd.notePresentatore?.trim() ? `<tr><th>Note Presentatore</th><td>${escapeHtml(nd.notePresentatore).replace(/\n/g, '<br/>')}</td></tr>` : ''}
         </table>
       </div>`;
     };
@@ -1661,21 +1679,36 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       sectionsHtml += `<p class="empty">Nessuna frase inserita.</p>`;
     } else {
       const renderFrasiTable = (rowsHtml: string) => `<table class="frasi-table">
-        <thead><tr><th style="width:30px">#</th><th>Frase</th><th style="width:160px">Indizio</th><th style="width:80px">Bonus</th><th style="width:60px">Punti</th><th>Note Relatore</th></tr></thead>
+        <thead>
+          <tr>
+            <th style="width:28px;text-align:center">#</th>
+            <th style="width:auto">Frase</th>
+            <th style="width:155px">Indizio</th>
+            <th style="width:68px;text-align:center">Bonus</th>
+            <th style="width:54px;text-align:right">Punti</th>
+          </tr>
+        </thead>
         <tbody>${rowsHtml}</tbody>
       </table>`;
 
       let pendingRowsHtml = '';
       frasi.forEach((f, i) => {
         const item = (typeof f === 'string' ? { testo: f, indizio: '', bonus: '', punti: 1000, notePresentatore: '' } : f) as any;
-        pendingRowsHtml += `<tr>
-          <td>${i + 1}</td>
-          <td class="frase-cell">${item.testo || '—'}</td>
-          <td>${item.indizio || '—'}</td>
-          <td>${item.bonus || '—'}</td>
-          <td>${item.punti ?? 1000}</td>
-          <td>${item.notePresentatore || '—'}</td>
+        const noteStr = typeof item.notePresentatore === 'string' ? item.notePresentatore.trim() : '';
+        const hasNote = noteStr.length > 0;
+        const altClass = i % 2 === 1 ? ' is-alt' : '';
+        pendingRowsHtml += `<tr class="frase-row${hasNote ? ' has-note' : ''}${altClass}">
+          <td style="text-align:center;font-weight:700">${i + 1}</td>
+          <td class="frase-cell">${escapeHtml(item.testo) || '—'}</td>
+          <td>${escapeHtml(item.indizio) || '—'}</td>
+          <td style="text-align:center">${escapeHtml(item.bonus) || '—'}</td>
+          <td style="text-align:right">${item.punti ?? 1000}</td>
         </tr>`;
+        if (hasNote) {
+          pendingRowsHtml += `<tr class="frase-note-row${altClass}">
+            <td colspan="5" class="frase-note-cell"><strong>Note Relatore:</strong> ${escapeHtml(noteStr).replace(/\n/g, '<br/>')}</td>
+          </tr>`;
+        }
 
         const nadiaHtml = renderNadiaForSlot(4, i + 1);
         if (nadiaHtml) {
@@ -1698,13 +1731,13 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     if (domandeG5.length === 0) {
       sectionsHtml += `<p class="empty">Nessuna domanda configurata per la finale.</p>`;
     } else {
-      sectionsHtml += `<table>
+      sectionsHtml += `<table class="g5-table">
         <thead>
           <tr>
-            <th style="width:36px;text-align:center">#</th>
-            <th style="width:90px;text-align:center">Tempo</th>
-            <th>Testo Domanda</th>
-            <th style="width:200px">Risposta</th>
+            <th style="width:30px;text-align:center">#</th>
+            <th style="width:72px;text-align:center">Tempo</th>
+            <th style="width:auto">Domanda</th>
+            <th style="width:160px">Risposta</th>
           </tr>
         </thead>
         <tbody>
@@ -1713,13 +1746,13 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             const badgeColor = d.tempo === 'passato' ? '#0369a1' : d.tempo === 'futuro' ? '#b45309' : '#15803d';
             return `<tr>
               <td style="text-align:center;font-weight:bold">${d.numero}</td>
-              <td style="text-align:center">
-                <span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:8pt;font-weight:bold;text-transform:uppercase;background:${badgeBg};color:${badgeColor}">
-                  ${d.tempo}
+              <td style="text-align:center;padding:4px 4px">
+                <span style="display:inline-block;padding:2px 5px;border-radius:10px;font-size:7.2pt;font-weight:bold;text-transform:uppercase;white-space:nowrap;background:${badgeBg};color:${badgeColor}">
+                  ${escapeHtml(d.tempo)}
                 </span>
               </td>
-              <td style="font-weight:500">${d.testo || '—'}</td>
-              <td style="font-weight:bold;color:#1e293b">${d.risposta || '—'}</td>
+              <td style="font-weight:500">${escapeHtml(d.testo).replace(/\n/g, '<br/>') || '—'}</td>
+              <td style="font-weight:bold;color:#1e293b">${escapeHtml(d.risposta).replace(/\n/g, '<br/>') || '—'}</td>
             </tr>`;
           }).join('')}
         </tbody>
@@ -1768,7 +1801,16 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     .game-section h2 { font-size: 12pt; font-weight: 800; color: #fff; background: #d24726; padding: 5px 10px; border-radius: 4px; margin-bottom: 4mm; }
     .slide-block { margin-bottom: 5mm; border: 1px solid #e0e0e0; border-radius: 6px; overflow: hidden; page-break-inside: avoid; }
     .slide-num { background: #f5f5f5; font-size: 9pt; font-weight: 700; padding: 4px 10px; color: #555; border-bottom: 1px solid #e0e0e0; }
-    .frasi-table { margin-bottom: 4mm; }
+    .frasi-table { margin-bottom: 4mm; table-layout: fixed; }
+    .frasi-table tbody tr:nth-child(even) td { background: transparent; }
+    .frasi-table .frase-row td { background: #fff; border-bottom: 1.5px solid #ddd; }
+    .frasi-table .frase-row.is-alt td { background: #fafafa; }
+    .frasi-table .frase-row.has-note { page-break-after: avoid; break-after: avoid; }
+    .frasi-table .frase-row.has-note td { border-bottom: none; padding-bottom: 2px; }
+    .frasi-table .frase-note-row { page-break-before: avoid; break-before: avoid; page-break-inside: avoid; break-inside: avoid; }
+    .frasi-table .frase-note-cell { padding: 3px 10px 7px 36px; font-size: 8.5pt; line-height: 1.38; color: #3f3f46; background: #f8fafc !important; border-bottom: 1.5px solid #ddd; }
+    .frasi-table .frase-note-cell strong { color: #b45309; font-size: 7.8pt; text-transform: uppercase; letter-spacing: 0.4px; margin-right: 4px; }
+    .g5-table { table-layout: fixed; }
     table { width: 100%; border-collapse: collapse; font-size: 10pt; }
     table th { text-align: left; width: 150px; padding: 4px 10px; background: #fafafa; color: #888; font-weight: 600; font-size: 9pt; border-bottom: 1px solid #eee; }
     table td { padding: 4px 10px; color: #1a1a2e; border-bottom: 1px solid #eee; word-break: break-word; }
@@ -1783,7 +1825,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     .nadia-block table tr.nadia-correct td { background: #e8f5e9; color: #2e7d32; font-weight: bold; }
     @media print {
       body { padding: 8mm 10mm; }
-      .game-section h2, .nadia-block, .nadia-num, .nadia-block table tr.nadia-correct th, .nadia-block table tr.nadia-correct td {
+      .game-section h2, .nadia-block, .nadia-num, .nadia-block table tr.nadia-correct th, .nadia-block table tr.nadia-correct td, .frasi-table .frase-note-cell {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
@@ -3143,6 +3185,28 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                     ))}
                   </div>
                 </div>
+              </div>
+
+              {/* Note Presentatore (visibili solo nel PDF riepilogo) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-bold text-slate-200">
+                    📝 Note Presentatore:
+                  </label>
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[10px] font-bold text-amber-300 uppercase tracking-wider">
+                    Solo PDF
+                  </span>
+                </div>
+                <textarea
+                  rows={2}
+                  placeholder="Inserisci qui curiosità o appunti per il presentatore (appariranno solo nel PDF riepilogo, non sugli schermi di gioco)..."
+                  value={currentNadiaQ.notePresentatore || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateCurrentNadiaQ((prev) => ({ ...prev, notePresentatore: val }));
+                  }}
+                  className="w-full bg-[#161224] border border-white/15 rounded-xl p-3 text-xs sm:text-sm font-medium text-white placeholder:text-white/30 focus:outline-none focus:border-amber-400 leading-relaxed shadow-inner"
+                />
               </div>
             </div>
           </div>
@@ -6970,67 +7034,37 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               <span>🎁 Configurazione Bussolotti Bonus (Manche #{currentQ3Num})</span>
             </div>
 
-            {/* Select bonus per Squadra */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Squadra 1 */}
-              <div>
-                <label className="block text-[10px] font-semibold text-slate-400 mb-1">
-                  Bonus Squadra 1 (Rosso):
-                </label>
-                <select
-                  value={currentQ3.bussolotti?.immagine_premio_squadra1 || 'dado'}
-                  onChange={(e) => updateQ3((prev) => ({
+            {/* Select bonus unico per tutte le squadre */}
+            <div className="max-w-md">
+              <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                Bonus in palio nella Manche (uguale per tutte le squadre):
+              </label>
+              <select
+                value={
+                  currentQ3.bussolotti?.immagine_premio_squadra1 ||
+                  currentQ3.bussolotti?.immagine_premio_squadra2 ||
+                  currentQ3.bussolotti?.immagine_premio_squadra3 ||
+                  'dado'
+                }
+                onChange={(e) => {
+                  const selectedBonus = e.target.value;
+                  updateQ3((prev) => ({
                     ...prev,
-                    bussolotti: { ...prev.bussolotti!, immagine_premio_squadra1: e.target.value }
-                  }))}
-                  className="w-full bg-[#141417] border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="dado">🎲 Dado</option>
-                  <option value="switch">🔄 Switch</option>
-                  <option value="arco">🏹 Arco</option>
-                  <option value="scudo">🛡️ Scudo</option>
-                </select>
-              </div>
-
-              {/* Squadra 2 */}
-              <div>
-                <label className="block text-[10px] font-semibold text-slate-400 mb-1">
-                  Bonus Squadra 2 (Blu):
-                </label>
-                <select
-                  value={currentQ3.bussolotti?.immagine_premio_squadra2 || 'switch'}
-                  onChange={(e) => updateQ3((prev) => ({
-                    ...prev,
-                    bussolotti: { ...prev.bussolotti!, immagine_premio_squadra2: e.target.value }
-                  }))}
-                  className="w-full bg-[#141417] border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="dado">🎲 Dado</option>
-                  <option value="switch">🔄 Switch</option>
-                  <option value="arco">🏹 Arco</option>
-                  <option value="scudo">🛡️ Scudo</option>
-                </select>
-              </div>
-
-              {/* Squadra 3 */}
-              <div>
-                <label className="block text-[10px] font-semibold text-slate-400 mb-1">
-                  Bonus Squadra 3 (Verde):
-                </label>
-                <select
-                  value={currentQ3.bussolotti?.immagine_premio_squadra3 || 'arco'}
-                  onChange={(e) => updateQ3((prev) => ({
-                    ...prev,
-                    bussolotti: { ...prev.bussolotti!, immagine_premio_squadra3: e.target.value }
-                  }))}
-                  className="w-full bg-[#141417] border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="dado">🎲 Dado</option>
-                  <option value="switch">🔄 Switch</option>
-                  <option value="arco">🏹 Arco</option>
-                  <option value="scudo">🛡️ Scudo</option>
-                </select>
-              </div>
+                    bussolotti: {
+                      ...prev.bussolotti!,
+                      immagine_premio_squadra1: selectedBonus,
+                      immagine_premio_squadra2: selectedBonus,
+                      immagine_premio_squadra3: selectedBonus,
+                    }
+                  }));
+                }}
+                className="w-full bg-[#141417] border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+              >
+                <option value="dado">🎲 Dado</option>
+                <option value="switch">🔄 Switch</option>
+                <option value="arco">🏹 Arco</option>
+                <option value="scudo">🛡️ Scudo</option>
+              </select>
             </div>
 
             {/* Contenuto Schede */}

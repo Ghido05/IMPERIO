@@ -51,6 +51,15 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
   const [lockedStep, setLockedStep] = useSyncedState<number | null>(`playstate_${slideId}_locked_step`, null);
   const [excludedTeams, setExcludedTeams] = useSyncedState<number[]>(`playstate_${slideId}_excluded_teams`, []);
 
+  const stopCurrentAudio = React.useCallback(() => {
+    if (audioRef.current) {
+      try {
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+      } catch {}
+    }
+  }, []);
+
   // L'audio deve suonare SOLO dalla finestra del relatore o in sandbox, mai dalla finestra pubblico/squadre
   const isPresenterMode = useMemo(() => {
     if (isPresenter !== undefined && isPresenter !== false) return true;
@@ -116,6 +125,7 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
   const handleManualBook = (teamNum: number) => {
     if (assignedTeam !== null || bookedTeam !== null) return;
     if ((excludedTeams || []).includes(teamNum)) return;
+    stopCurrentAudio();
     setBookedTeam(teamNum);
     if (lockedStep === null) {
       setLockedStep(step);
@@ -289,6 +299,13 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
       audioRef.current.pause();
     }
   }, [canPlayAudio]);
+
+  // Quando una squadra si prenota (via buzzer fisico o tastiera), ferma subito l'audio in riproduzione
+  useEffect(() => {
+    if (bookedTeam !== null) {
+      stopCurrentAudio();
+    }
+  }, [bookedTeam, stopCurrentAudio]);
 
   // Cleanup dell'audio all'unmount
   useEffect(() => {

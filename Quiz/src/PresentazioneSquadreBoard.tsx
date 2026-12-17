@@ -83,8 +83,14 @@ export default function PresentazioneSquadreBoard({
 
     if (data?.musicaIngresso) {
       try {
-        if (!trophyAudioRef.current) {
-          trophyAudioRef.current = new Audio(assetUrl(data.musicaIngresso));
+        const resolvedUrl = assetUrl(data.musicaIngresso);
+        if (!trophyAudioRef.current || trophyAudioRef.current.dataset.srcKey !== resolvedUrl) {
+          if (trophyAudioRef.current) {
+            trophyAudioRef.current.pause();
+          }
+          const audio = new Audio(resolvedUrl);
+          audio.dataset.srcKey = resolvedUrl;
+          trophyAudioRef.current = audio;
         }
         trophyAudioRef.current.currentTime = 0;
         trophyAudioRef.current.play().catch(() => {});

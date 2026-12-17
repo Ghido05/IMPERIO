@@ -16,7 +16,8 @@
           0,
           2,
           1
-        ]
+        ],
+        "notePresentatore": ""
       },
       {
         "id": "nadia_1792340284874_kb0u",
@@ -30,7 +31,8 @@
           2,
           1,
           0
-        ]
+        ],
+        "notePresentatore": ""
       },
       {
         "id": "nadia_1790272964098_kwak",
@@ -44,7 +46,8 @@
           0,
           1,
           2
-        ]
+        ],
+        "notePresentatore": ""
       },
       {
         "id": "nadia_1792744528334_88x8",
@@ -58,7 +61,8 @@
           0,
           1,
           2
-        ]
+        ],
+        "notePresentatore": ""
       },
       {
         "id": "nadia_1792797306298_h37j",
@@ -72,7 +76,8 @@
           1,
           2,
           0
-        ]
+        ],
+        "notePresentatore": ""
       },
       {
         "id": "nadia_1790712588000_qjr1",
@@ -86,7 +91,8 @@
           1,
           0,
           2
-        ]
+        ],
+        "notePresentatore": ""
       },
       {
         "id": "nadia_1792796618500_ywzb",
@@ -100,7 +106,8 @@
           1,
           2,
           0
-        ]
+        ],
+        "notePresentatore": ""
       },
       {
         "id": "nadia_1792340521197_z0qd",
@@ -114,7 +121,8 @@
           1,
           0,
           2
-        ]
+        ],
+        "notePresentatore": ""
       },
       {
         "id": "nadia_1",
@@ -128,7 +136,8 @@
           2,
           0,
           1
-        ]
+        ],
+        "notePresentatore": ""
       },
       {
         "id": "nadia_1796071730690_w60y",
@@ -142,13 +151,14 @@
           1,
           2,
           0
-        ]
+        ],
+        "notePresentatore": ""
       }
     ]
   },
   "box0": {
     "scenetta": {
-      "sfondo": "",
+      "sfondo": "/Icone/sfondi/0_1_scenetta_sala_chirurgica.jpg",
       "titolo": "IMPERIO VIII",
       "sottotitolo": "I Prodromi dello Scontro",
       "testo": "",

@@ -331,9 +331,17 @@ const ClassificaGenerale_Board: React.FC = () => {
     }
   }, []);
 
+  // Solo la finestra di controllo (relatore/sandbox) inizializza o resetta il turno del Box 2
+  const isBox2TurnController = React.useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const mode = new URLSearchParams(window.location.search).get('mode');
+    return mode !== 'games' && mode !== 'scores' && mode !== 'ipad' && mode !== 'broadcast' && mode !== 'broadcast-hud' && mode !== 'obs-remote';
+  }, []);
+
   // Sync / calculate starter index safely in a useEffect (no side-effects during render)
   React.useEffect(() => {
-    if (activeBox === 2) {
+    if (!isBox2TurnController) return;
+    if (activeBox === 2 && activeQuestion >= 1) {
       let currentStarter = box2StarterIdx;
       if (currentStarter === null) {
         // Find the index of the team with the lowest score
@@ -349,7 +357,7 @@ const ClassificaGenerale_Board: React.FC = () => {
       
       // If we don't have an active team index yet, set it to the starter team for the current activeQuestion
       if (box2ActiveTeamIdx === null && currentStarter !== null) {
-        const questionStarterIdx = (currentStarter + (activeQuestion - 1)) % 3;
+        const questionStarterIdx = (((currentStarter + (activeQuestion - 1)) % 3) + 3) % 3;
         setBox2ActiveTeamIdx(questionStarterIdx);
       }
     } else if (activeBox === 1) {
@@ -360,15 +368,16 @@ const ClassificaGenerale_Board: React.FC = () => {
         setBox2ActiveTeamIdx(null);
       }
     }
-  }, [activeBox, box2StarterIdx, scores]);
+  }, [isBox2TurnController, activeBox, activeQuestion, box2StarterIdx, scores]);
 
   // When activeQuestion or activeBox changes, reset the active team to the starting team of the new question
   React.useEffect(() => {
-    if (activeBox === 2 && box2StarterIdx !== null) {
-      const questionStarterIdx = (box2StarterIdx + (activeQuestion - 1)) % 3;
+    if (!isBox2TurnController) return;
+    if (activeBox === 2 && activeQuestion >= 1 && box2StarterIdx !== null) {
+      const questionStarterIdx = (((box2StarterIdx + (activeQuestion - 1)) % 3) + 3) % 3;
       setBox2ActiveTeamIdx(questionStarterIdx);
     }
-  }, [activeQuestion, activeBox, box2StarterIdx]);
+  }, [isBox2TurnController, activeQuestion, activeBox, box2StarterIdx]);
 
   const blinkingTeamIdx = activeBox === 2 && box2ActiveTeamIdx !== null ? box2ActiveTeamIdx : -1;
 

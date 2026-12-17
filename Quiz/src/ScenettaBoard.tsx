@@ -1,4 +1,6 @@
+import { useEffect, useMemo, useState } from 'react';
 import { useGameData } from './context/GameDataContext';
+import { useSyncedState } from './hooks/useSyncedState';
 import { assetUrl } from './lib/assetUrl';
 
 interface ScenettaData {
@@ -12,25 +14,66 @@ interface ScenettaData {
 interface ScenettaBoardProps {
   interactive?: boolean;
   revealAll?: boolean;
+  isPresenter?: boolean;
 }
 
-export default function ScenettaBoard({ }: ScenettaBoardProps) {
+export default function ScenettaBoard({ interactive = true, isPresenter = false }: ScenettaBoardProps) {
   const data = useGameData<ScenettaData>();
+  const [showRulesOverlay, setShowRulesOverlay] = useSyncedState<boolean>('playstate_box0_scenetta_show_rules', false);
+
+  const isPresenterMode = useMemo(() => {
+    if (!interactive) return false;
+    if (isPresenter) return true;
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('sandbox') === 'true') return true;
+    const mode = params.get('mode');
+    if (mode === 'games' || mode === 'scores' || mode === 'broadcast' || mode === 'broadcast-hud' || mode === 'ipad' || mode === 'obs-remote') return false;
+    return mode === 'presenter' || !mode;
+  }, [interactive, isPresenter]);
 
   const bgImage = data?.sfondo ? assetUrl(data.sfondo) : '';
+  const [bgLoadFailed, setBgLoadFailed] = useState(false);
+
+  useEffect(() => {
+    setBgLoadFailed(false);
+  }, [bgImage]);
+
+  const hasActiveBg = Boolean(bgImage && !bgLoadFailed);
   const titolo = data?.titolo || 'IMPERIO VIII';
   const sottotitolo = data?.sottotitolo || 'I Prodromi dello Scontro';
+  const shouldShowRules = !hasActiveBg || showRulesOverlay;
+
+  useEffect(() => {
+    if (!isPresenterMode || !hasActiveBg) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        setShowRulesOverlay((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPresenterMode, hasActiveBg, setShowRulesOverlay]);
 
   return (
     <div className="relative w-[1920px] h-[1080px] bg-[#0c0914] text-white flex flex-col justify-between p-16 overflow-hidden font-sans select-none">
       {/* Sfondo Immagine Personalizzata */}
-      {bgImage ? (
-        <div 
-          className="absolute inset-0 bg-cover bg-center transition-all duration-700 pointer-events-none"
-          style={{ backgroundImage: `url("${bgImage}")` }}
-        >
-          {/* Overlay scuro soffuso per garantire contrasto e leggibilità del testo */}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/50 to-black/85 backdrop-blur-[2px]" />
+      {hasActiveBg ? (
+        <div className="absolute inset-0 pointer-events-none">
+          <img
+            src={bgImage}
+            alt="Sfondo scenetta"
+            onLoad={() => setBgLoadFailed(false)}
+            onError={() => setBgLoadFailed(true)}
+            className="w-full h-full object-cover object-center transition-all duration-700"
+          />
+          {/* Overlay scuro soffuso solo quando il pannello regole è aperto */}
+          {shouldShowRules && (
+            <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/50 to-black/85 backdrop-blur-[2px] transition-opacity duration-500" />
+          )}
         </div>
       ) : (
         <div className="absolute inset-0 bg-gradient-to-br from-[#180d2b] via-[#0b0817] to-[#120720] pointer-events-none">
@@ -38,6 +81,21 @@ export default function ScenettaBoard({ }: ScenettaBoardProps) {
           <div className="absolute bottom-[-10%] right-[10%] w-[50%] h-[40%] bg-orange-600/15 blur-[140px] rounded-full pointer-events-none" />
         </div>
       )}
+
+      {/* Pulsante discreto solo per il Relatore: mostra/nascondi le schede regolamento sopra lo sfondo scenetta */}
+      {isPresenterMode && hasActiveBg && (
+        <button
+          type="button"
+          onClick={() => setShowRulesOverlay((prev) => !prev)}
+          className="absolute top-6 right-8 z-50 px-4 py-2 rounded-full bg-black/70 hover:bg-black/90 border border-amber-400/50 text-amber-200 text-xs font-black uppercase tracking-wider shadow-xl backdrop-blur-md cursor-pointer transition-all active:scale-95"
+          title="Mostra o nascondi le schede delle regole sopra lo sfondo (Tasto R)"
+        >
+          {showRulesOverlay ? '🖼️ Solo Immagine [R]' : '📋 Mostra Regole [R]'}
+        </button>
+      )}
+
+      {shouldShowRules && (
+      <>
 
       {/* Header Superiore */}
       <header className="relative z-10 w-full flex flex-col items-center text-center pt-2">
@@ -188,6 +246,8 @@ export default function ScenettaBoard({ }: ScenettaBoardProps) {
           </div>
         </div>
       </footer>
+      </>
+      )}
     </div>
   );
 }

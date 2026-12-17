@@ -174,8 +174,8 @@ function buildSlidesFromSetup(setup: QuizSetupState): Slide[] {
     ];
     const defaultMusica = [
       '/Audio/strumenti/3_1_supereroi.mp3',
-      '',
-      '',
+      '/Audio/strumenti/3_2_intro_FRAGOLE PANNA CHAMPAGNE (SONG DOLCI).mp3',
+      '/Audio/strumenti/3_3MEDLEY PROGRAMMI TELEVISIVI.mp3',
     ];
     const defaultSfondo = defaultSfondi[num - 1] || '/Icone/sfondi/3_1_superereoi.png';
     const defaultMusicaIntro = defaultMusica[num - 1] || '';
@@ -284,7 +284,8 @@ function buildSlidesFromSetup(setup: QuizSetupState): Slide[] {
         title: (setup as any)?.gioco5?.titolo || 'Finale Squadre',
         subtitle: (setup as any)?.gioco5?.sottotitolo || 'Box 5',
         sfondo: (setup as any)?.gioco5?.sfondoGenerale || '/sfondo_finale_acqua.jpg',
-        numeroDomande: (setup as any)?.gioco5?.numeroDomande || 15
+        numeroDomande: (setup as any)?.gioco5?.numeroDomande || 15,
+        domande: (setup as any)?.gioco5?.domande || []
       }
     },
     {

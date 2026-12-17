@@ -221,17 +221,13 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
     return () => clearTimeout(timer);
   }, [wrongLetter, setWrongLetter]);
 
-  // Avvia il cronometro da 10s quando il contatore lettere arriva a 0
-  useEffect(() => {
-    if (auctionLocked && letterCounter === 0 && guessTimerEndAt === 0) {
-      setGuessTimerEndAt(Date.now() + 10000);
-    }
-  }, [auctionLocked, letterCounter, guessTimerEndAt, setGuessTimerEndAt]);
+  const TOTAL_TURN_SECONDS = 30;
 
-  // Aggiorna il display del cronometro circolare
+  // Aggiorna il display del cronometro circolare (30s complessivi dall'aggiudicazione dell'asta)
   useEffect(() => {
     if (!guessTimerEndAt) {
       setTimerDisplay(0);
+      prevTimerDisplay.current = 0;
       return;
     }
     const tick = () => {
@@ -349,6 +345,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
 
   const handleCorrectGuess = useCallback(() => {
     if (revealed) return;
+    setGuessTimerEndAt(0);
     setShowSuccess(true);
     playTone(523.25, 0.35, 'sine', 0.25);
     setTimeout(() => playTone(659.25, 0.35, 'sine', 0.25), 110);
@@ -379,10 +376,11 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
       awardPointsAndBonus(winningTeamIndex);
       setScoreAwarded(true);
     }
-  }, [revealed, targetTokens, phrase.confermaAudio, winningTeamIndex, scoreAwarded, isPresenter, awardPointsAndBonus, setStep, setTokens, setRevealed, setShowSuccess, playTone]);
+  }, [revealed, targetTokens, phrase.confermaAudio, winningTeamIndex, scoreAwarded, isPresenter, awardPointsAndBonus, setGuessTimerEndAt, setStep, setTokens, setRevealed, setShowSuccess, playTone]);
 
   const handleWrongGuess = useCallback(() => {
     if (revealed) return;
+    setGuessTimerEndAt(0);
     if (isPresenter && interactive) box2SuspenseSoundFX.resume();
     setShowError(true);
     setRevealed(true);
@@ -416,7 +414,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
       });
       setScoreAwarded(true);
     }
-  }, [revealed, targetTokens, phrase.confermaAudio, winningTeamIndex, scoreAwarded, isPresenter, interactive, awardPointsAndBonus, setStep, setTokens, setRevealed, setShowError]);
+  }, [revealed, targetTokens, phrase.confermaAudio, winningTeamIndex, scoreAwarded, isPresenter, interactive, awardPointsAndBonus, setGuessTimerEndAt, setStep, setTokens, setRevealed, setShowError]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (
@@ -550,9 +548,10 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
   const auctionSteps = [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
   const timerRadius = 54;
   const timerCircumference = 2 * Math.PI * timerRadius;
-  const timerProgress = guessTimerEndAt > 0 ? timerDisplay / 10 : 0;
+  const timerProgress = guessTimerEndAt > 0 ? Math.min(1, Math.max(0, timerDisplay / TOTAL_TURN_SECONDS)) : 0;
   const timerStrokeOffset = timerCircumference * (1 - timerProgress);
-  const showGuessTimer = auctionLocked && letterCounter === 0 && guessTimerEndAt > 0 && timerDisplay > 0;
+  const isTimerExpired = guessTimerEndAt > 0 && timerDisplay <= 0;
+  const showGuessTimer = auctionLocked && winningTeamIndex !== null && step === 7 && !revealed && guessTimerEndAt > 0;
 
   const showClockSfondo = step >= 1 || revealAll;
   const showBonusAndPoints = step >= 2 || revealAll;
@@ -767,6 +766,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
                   onClick={() => {
                     setWinningTeamIndex(idx);
                     setStep(7);
+                    setGuessTimerEndAt(Date.now() + TOTAL_TURN_SECONDS * 1000);
                     playHammerSound();
                   }}
                   className={`py-4 rounded-xl text-lg font-black text-white uppercase tracking-wider border shadow-lg transition-all transform hover:scale-[1.02] active:scale-[0.97] cursor-pointer
@@ -1078,44 +1078,88 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
           </div>
         )}
 
-        {/* Large Round Timer in alto a destra */}
-        {showGuessTimer && (
-          <div className="absolute top-6 right-10 flex flex-col items-center justify-center bg-zinc-950/90 border-2 border-red-500/50 p-4 rounded-3xl shadow-2xl backdrop-blur-md z-30 animate-fade-in w-[150px] h-[150px]">
-            <span className="text-[9px] font-black uppercase tracking-widest text-red-400 mb-1.5">
-              TEMPO
-            </span>
-            <div className="relative w-[90px] h-[90px]">
-              <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
-                <circle
-                  cx="60"
-                  cy="60"
-                  r={timerRadius}
-                  fill="none"
-                  stroke="rgb(39 39 42)"
-                  strokeWidth="8"
-                />
-                <circle
-                  cx="60"
-                  cy="60"
-                  r={timerRadius}
-                  fill="none"
-                  stroke="rgb(239 68 68)"
-                  strokeWidth="8"
-                  strokeLinecap="round"
-                  strokeDasharray={timerCircumference}
-                  strokeDashoffset={timerStrokeOffset}
-                  className="transition-[stroke-dashoffset] duration-100 ease-linear"
-                  style={{ filter: 'drop-shadow(0 0 8px rgba(239,68,68,0.7))' }}
-                />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-black text-red-400 tabular-nums leading-none">
-                  {Math.ceil(timerDisplay)}
+        {/* Large Round Timer in alto a destra (30s complessivi: chiamata lettere + risposta) */}
+        {showGuessTimer && (() => {
+          const isUrgent = isTimerExpired || timerDisplay <= 10;
+          const isPulse = isTimerExpired || timerDisplay <= 5;
+          const strokeColor = isUrgent ? 'rgb(239 68 68)' : 'rgb(251 191 36)';
+          const glowColor = isUrgent ? 'rgba(239,68,68,0.75)' : 'rgba(251,191,36,0.7)';
+          return (
+            <div className="absolute top-6 right-10 flex flex-col items-center gap-1.5 z-30 animate-fade-in">
+              <div
+                className={`flex flex-col items-center justify-center bg-zinc-950/90 border-2 p-4 rounded-3xl shadow-2xl backdrop-blur-md w-[150px] h-[150px] transition-colors ${
+                  isUrgent ? 'border-red-500/70' : 'border-amber-400/60'
+                } ${isPulse ? 'animate-pulse' : ''}`}
+              >
+                <span className={`text-[9px] font-black uppercase tracking-widest mb-1.5 ${isUrgent ? 'text-red-400' : 'text-amber-300'}`}>
+                  TEMPO TOTALE
                 </span>
-                <span className="text-[8px] font-black uppercase tracking-wider text-red-400/60 mt-0.5">sec</span>
+                <div className="relative w-[90px] h-[90px]">
+                  <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r={timerRadius}
+                      fill="none"
+                      stroke="rgb(39 39 42)"
+                      strokeWidth="8"
+                    />
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r={timerRadius}
+                      fill="none"
+                      stroke={strokeColor}
+                      strokeWidth="8"
+                      strokeLinecap="round"
+                      strokeDasharray={timerCircumference}
+                      strokeDashoffset={timerStrokeOffset}
+                      className="transition-[stroke-dashoffset] duration-100 ease-linear"
+                      style={{ filter: `drop-shadow(0 0 8px ${glowColor})` }}
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center">
+                    <span className={`text-3xl font-black tabular-nums leading-none ${isUrgent ? 'text-red-400' : 'text-amber-300'}`}>
+                      {isTimerExpired ? 0 : Math.ceil(timerDisplay)}
+                    </span>
+                    <span className={`text-[8px] font-black uppercase tracking-wider mt-0.5 ${isUrgent ? 'text-red-400/80' : 'text-amber-300/60'}`}>
+                      {isTimerExpired ? 'SCADUTO' : 'sec'}
+                    </span>
+                  </div>
+                </div>
               </div>
+              {isPresenter && interactive && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setGuessTimerEndAt(Date.now() + TOTAL_TURN_SECONDS * 1000)}
+                    className="px-2.5 py-1 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-amber-400/50 text-amber-300 text-[10px] font-black uppercase cursor-pointer shadow-lg transition-all active:scale-95"
+                    title="Riavvia il timer da 30 secondi"
+                  >
+                    ↺ 30s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGuessTimerEndAt(0)}
+                    className="px-2.5 py-1 rounded-full bg-zinc-900/90 hover:bg-red-900/90 border border-red-500/50 text-red-300 text-[10px] font-black uppercase cursor-pointer shadow-lg transition-all active:scale-95"
+                    title="Ferma e nascondi il timer"
+                  >
+                    ⏹
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
+          );
+        })()}
+        {!showGuessTimer && isPresenter && interactive && auctionLocked && winningTeamIndex !== null && step === 7 && !revealed && (
+          <button
+            type="button"
+            onClick={() => setGuessTimerEndAt(Date.now() + TOTAL_TURN_SECONDS * 1000)}
+            className="absolute top-6 right-10 z-30 px-3.5 py-2 rounded-full bg-zinc-950/90 hover:bg-amber-500 hover:text-zinc-950 border-2 border-amber-400/60 text-amber-300 text-xs font-black uppercase tracking-wider shadow-xl cursor-pointer transition-all active:scale-95"
+            title="Avvia il timer complessivo da 30 secondi"
+          >
+            ⏱ Avvia 30s
+          </button>
         )}
 
       </div>

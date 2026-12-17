@@ -364,7 +364,7 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
     return (
       data?.audioTransizione ||
       setupConfig?.[`gioco${activeBox}`]?.audioTransizione ||
-      '/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a'
+      '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3'
     );
   }, [data?.audioTransizione, setupConfig, activeBox]);
 

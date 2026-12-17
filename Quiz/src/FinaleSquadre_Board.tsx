@@ -85,6 +85,27 @@ export const DICE_FACES: DiceFaceKey[] = [
   'zero',
 ];
 
+const NON_ZERO_DICE_FACES: DiceFaceKey[] = [
+  'right_1',
+  'left_1',
+  'right_2',
+  'left_2',
+  'double',
+];
+
+// Estrazione pesata: faccia '0' con probabilità esatta 1/8 (12,5%), le altre 5 facce equiprobabili (7/40 = 17,5% ciascuna)
+function pickWeightedDiceFace(): DiceFaceKey {
+  if (Math.random() < 1 / 8) return 'zero';
+  return NON_ZERO_DICE_FACES[Math.floor(Math.random() * NON_ZERO_DICE_FACES.length)];
+}
+
+interface FinaleDomandaItem {
+  numero: number;
+  tempo?: 'presente' | 'passato' | 'futuro' | string;
+  testo: string;
+  risposta?: string;
+}
+
 export function normalizeDieFaceKey(raw: any): DiceFaceKey | null {
   if (!raw) return null;
   if (raw in DICE_FACES_CONFIG) return raw as DiceFaceKey;
@@ -1197,6 +1218,7 @@ export default function FinaleSquadre_Board({
     subtitle?: string;
     sfondo?: string;
     numeroDomande?: number;
+    domande?: FinaleDomandaItem[];
   } | null;
 
   const { scores, bonuses, toggleBonus } = useScores();
@@ -1260,6 +1282,14 @@ export default function FinaleSquadre_Board({
   const [eliminatedQuestions, setEliminatedQuestions] = useSyncedState<number[]>(
     'playstate_finale_eliminated_questions',
     []
+  );
+  const [activeQuestionNum, setActiveQuestionNum] = useSyncedState<number | null>(
+    'playstate_finale_active_question',
+    null
+  );
+  const [showQuestionOnScreen, setShowQuestionOnScreen] = useSyncedState<boolean>(
+    'playstate_finale_show_question_on_screen',
+    false
   );
   const [eliminatedMembers, setEliminatedMembers] = useSyncedState<Record<TeamId, number[]>>(
     'playstate_finale_eliminated_members',
@@ -1389,10 +1419,11 @@ export default function FinaleSquadre_Board({
     fallbackTeamNames;
   const [setupConfig, setSetupConfig] = useState<any>(null);
 
-  // Load team names and setup configuration
+  // Load team names and setup configuration (aggiornato anche su modifiche live al setup)
   useEffect(() => {
-    const saved = localStorage.getItem('imperio_quiz_setup_config_v1');
-    if (saved) {
+    const loadSetup = () => {
+      const saved = localStorage.getItem('imperio_quiz_setup_config_v1');
+      if (!saved) return;
       try {
         const parsed = JSON.parse(saved);
         setSetupConfig(parsed);
@@ -1404,7 +1435,22 @@ export default function FinaleSquadre_Board({
           ]);
         }
       } catch {}
-    }
+    };
+    loadSetup();
+    const handleStorage = (e: Event) => {
+      const key =
+        (e as StorageEvent).key ??
+        (e as CustomEvent<{ key?: string }>).detail?.key;
+      if (!key || key === 'imperio_quiz_setup_config_v1') {
+        loadSetup();
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('local-storage-update', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('local-storage-update', handleStorage);
+    };
   }, []);
 
   // Background image (nuovo sfondo Naumachia con linea acqua rialzata alle quote degli omini, o upload personalizzato)
@@ -1421,6 +1467,19 @@ export default function FinaleSquadre_Board({
     () => Array.from({ length: totalQuestions }, (_, i) => i + 1),
     [totalQuestions]
   );
+  const domandeList: FinaleDomandaItem[] = useMemo(() => {
+    if (Array.isArray(gameData?.domande) && gameData.domande.length > 0) {
+      return gameData.domande;
+    }
+    if (Array.isArray(setupConfig?.gioco5?.domande)) {
+      return setupConfig.gioco5.domande;
+    }
+    return [];
+  }, [gameData?.domande, setupConfig?.gioco5?.domande]);
+  const activeQuestionObj = useMemo(() => {
+    if (activeQuestionNum === null) return null;
+    return domandeList.find((d) => Number(d.numero) === activeQuestionNum) || null;
+  }, [activeQuestionNum, domandeList]);
 
   // Transition timer for automatic turn progression after elimination animation
   const [isResolving, setIsResolving] = useState(false);
@@ -1474,16 +1533,39 @@ export default function FinaleSquadre_Board({
     });
   }, [eliminatedMembers, startingMembers, interactive]);
 
-  // Detect winning team (when game has started and exactly 1 team remains with omini)
-  const winningTeamId: TeamId | null = useMemo(() => {
-    if (!hasEliminatedMembers) return null;
-    const alive = ([1, 2, 3] as TeamId[]).filter((tId) => {
+  // Teams still alive (at least 1 omino remaining)
+  const aliveTeams: TeamId[] = useMemo(() => {
+    return ([1, 2, 3] as TeamId[]).filter((tId) => {
       const maxC = startingMembers[tId] ?? 6;
       const elimC = eliminatedMembers[tId]?.length ?? 0;
       return elimC < maxC;
     });
-    return alive.length === 1 ? alive[0] : null;
-  }, [hasEliminatedMembers, startingMembers, eliminatedMembers]);
+  }, [startingMembers, eliminatedMembers]);
+
+  const isDuelMode = aliveTeams.length === 2;
+  const isDiceDisabled = aliveTeams.length <= 2;
+  const duelOpponent: TeamId | null =
+    isDuelMode && aliveTeams.includes(activeTeam)
+      ? (aliveTeams.find((t) => t !== activeTeam) ?? null)
+      : null;
+
+  // Quando resta un solo scontro diretto (<= 2 squadre vive), rimuove automaticamente lo stato del dado (solo relatore)
+  useEffect(() => {
+    if (isGamesMode || !interactive) return;
+    if (
+      isDiceDisabled &&
+      !isResolving &&
+      (selectedDieFace || dieTargetFace || diceRollState || targetTeam)
+    ) {
+      clearDiceState();
+    }
+  }, [isGamesMode, interactive, isDiceDisabled, isResolving, selectedDieFace, dieTargetFace, diceRollState, targetTeam, clearDiceState]);
+
+  // Detect winning team (when game has started and exactly 1 team remains with omini)
+  const winningTeamId: TeamId | null = useMemo(() => {
+    if (!hasEliminatedMembers) return null;
+    return aliveTeams.length === 1 ? aliveTeams[0] : null;
+  }, [hasEliminatedMembers, aliveTeams]);
 
   const [dismissTrophy, setDismissTrophy] = useState(false);
   const prevWinnerRef = useRef<TeamId | null>(null);
@@ -1555,6 +1637,7 @@ export default function FinaleSquadre_Board({
 
   // Dice roll handler
   const rollDice = () => {
+    if (isDiceDisabled) return;
     const isActiveRoll = Boolean(
       rolling ||
       (diceRollState && Date.now() - diceRollState.startedAt >= 0 && Date.now() - diceRollState.startedAt < 1200)
@@ -1566,7 +1649,7 @@ export default function FinaleSquadre_Board({
       rollTimerRef.current = null;
     }
 
-    const nextFace = DICE_FACES[Math.floor(Math.random() * DICE_FACES.length)];
+    const nextFace = pickWeightedDiceFace();
     const faceMeta = DICE_FACES_CONFIG[nextFace];
     const now = Date.now();
     const nextRollId = Math.max(now, (diceRollState?.rollId ?? 0) + 1);
@@ -1576,6 +1659,8 @@ export default function FinaleSquadre_Board({
     setRolling(true);
     setSelectedDieFace(null);
     setTargetTeam(null);
+    setActiveQuestionNum(null);
+    setShowQuestionOnScreen(false);
     setDiceRollState({ rollId: nextRollId, face: nextFace, startedAt: now });
     setDieTargetFace(nextFace);
     if (interactive) {
@@ -1628,7 +1713,7 @@ export default function FinaleSquadre_Board({
 
   // Re-roll using the Dado bonus
   const handleUseBonusRoll = () => {
-    if (isResolving) return;
+    if (isResolving || isDiceDisabled) return;
     const activeTeamIdx = activeTeam - 1;
     toggleBonus(activeTeamIdx, 0);
     rollDice();
@@ -1702,16 +1787,21 @@ export default function FinaleSquadre_Board({
 
   // Challenge outcome: Correct or Wrong
   const handleOutcome = (isCorrect: boolean) => {
-    if (!selectedDieFace || isResolving) return;
-    const faceMeta = DICE_FACES_CONFIG[selectedDieFace];
-    if (!faceMeta) return;
+    if (isResolving) return;
+    const isDuelResolution = !selectedDieFace && isDuelMode && duelOpponent !== null;
+    const faceMeta = selectedDieFace ? DICE_FACES_CONFIG[selectedDieFace] : null;
+    if (!faceMeta && !isDuelResolution) return;
 
     setTurnStarted(true);
     setIsResolving(true);
+    setShowQuestionOnScreen(false);
 
     if (isCorrect) {
       playSound('correct');
-      if (faceMeta.type === 'zero' || targetTeam === 'none') {
+      if (isDuelResolution && duelOpponent !== null) {
+        // Duello 1v1: nessuna faccia del dado, la risposta esatta elimina un omino dell'unica avversaria rimasta
+        eliminateMember(duelOpponent);
+      } else if (faceMeta && (faceMeta.type === 'zero' || targetTeam === 'none')) {
         // Se dovesse capitare lo 0 ovviamente non accade niente,
         // semplicemente la squadra che ha lanciato il dado risponde correttamente per salvarsi
         // e in caso di risposta corretta non elimina nessuno delle altre squadre.
@@ -1725,25 +1815,27 @@ export default function FinaleSquadre_Board({
         }, 250);
       } else if (typeof targetTeam === 'number') {
         eliminateMember(targetTeam);
-      } else if (faceMeta.type === 'right') {
+      } else if (faceMeta?.type === 'right') {
         eliminateMember(getNextTeam(activeTeam, 'right'));
-      } else if (faceMeta.type === 'left') {
+      } else if (faceMeta?.type === 'left') {
         eliminateMember(getNextTeam(activeTeam, 'left'));
       }
     } else {
-      // Risposta errata: la squadra che ha lanciato il dado non si salva ed elimina un proprio omino
+      // Risposta errata: la squadra di turno non si salva ed elimina un proprio omino
       playSound('wrong');
       eliminateMember(activeTeam);
     }
 
     // In automatico dopo che ha dato la risposta, una volta terminata l'animazione dell'eliminazione,
     // il turno deve passare alla squadra successiva nell'ordine: 3ª -> 2ª -> 1ª
-    const animationDelay = faceMeta.type === 'double' && isCorrect ? 2000 : 1600;
+    const animationDelay = faceMeta?.type === 'double' && isCorrect ? 2000 : 1600;
 
     resolveTimerRef.current = setTimeout(() => {
       const next = getNextTurnTeam(activeTeam, eliminatedMembersRef.current);
       setActiveTeam(next);
       clearDiceState();
+      setActiveQuestionNum(null);
+      setShowQuestionOnScreen(false);
       setIsResolving(false);
     }, animationDelay);
   };
@@ -1759,14 +1851,33 @@ export default function FinaleSquadre_Board({
     const next = getNextTurnTeam(activeTeam, eliminatedMembersRef.current);
     setActiveTeam(next);
     clearDiceState();
+    setActiveQuestionNum(null);
+    setShowQuestionOnScreen(false);
   };
 
-  // Toggle question number used
+  // Toggle question number used & select as active question
   const toggleQuestionNumber = (num: number) => {
-    setEliminatedQuestions((prev) =>
-      prev.includes(num) ? prev.filter((n) => n !== num) : [...prev, num].sort((a, b) => a - b)
-    );
+    const alreadyEliminated = eliminatedQuestions.includes(num);
+    if (alreadyEliminated) {
+      setEliminatedQuestions((prev) => prev.filter((n) => n !== num));
+      if (activeQuestionNum === num) {
+        setActiveQuestionNum(null);
+        setShowQuestionOnScreen(false);
+      }
+    } else {
+      setEliminatedQuestions((prev) => [...prev, num].sort((a, b) => a - b));
+      setActiveQuestionNum(num);
+      setShowQuestionOnScreen(false);
+    }
   };
+
+  const isQuestionPickerPhase =
+    !isResolving &&
+    !winningTeamId &&
+    activeQuestionNum === null &&
+    (isDuelMode || (!rolling && selectedDieFace !== null));
+  const canResolveOutcome =
+    Boolean(selectedDieFace || (isDuelMode && duelOpponent !== null)) && !isResolving;
 
   // Pyramid layout matching omini.jpg
   const pyramidRows = [
@@ -2020,6 +2131,8 @@ export default function FinaleSquadre_Board({
                     setTurnStarted(true);
                     setActiveTeam(tId);
                     clearDiceState();
+                    setActiveQuestionNum(null);
+                    setShowQuestionOnScreen(false);
                   }}
                   className={`px-3 py-1 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
                     isEliminated
@@ -2069,6 +2182,8 @@ export default function FinaleSquadre_Board({
                 eliminatedMembersRef.current = emptyElim;
                 setEliminatedMembers(emptyElim);
                 setEliminatedQuestions([]);
+                setActiveQuestionNum(null);
+                setShowQuestionOnScreen(false);
                 clearDiceState();
                 setActiveTeam(rankingOrder[0]);
                 setBookedTeam(null);
@@ -2177,23 +2292,20 @@ export default function FinaleSquadre_Board({
             const teamEliminatedList = eliminatedMembers[teamId] || [];
             const remainingCount = Math.max(0, teamMembersCount - teamEliminatedList.length);
             const isEliminated = teamMembersCount > 0 && remainingCount === 0;
+            const isWinner = aliveTeams.length === 1 && aliveTeams[0] === teamId;
             const hasDiceTarget = Boolean(selectedDieFace && !rolling && targetTeam !== null);
+            const isDuelTarget = isDuelMode && !hasDiceTarget && duelOpponent === teamId && !isEliminated && !isWinner;
             const isTarget =
-              hasDiceTarget &&
-              !isEliminated &&
-              (targetTeam === 'both'
-                ? activeTeam !== teamId
-                : targetTeam !== 'none' && targetTeam === teamId);
+              isDuelTarget ||
+              (hasDiceTarget &&
+                !isEliminated &&
+                (targetTeam === 'both'
+                  ? activeTeam !== teamId
+                  : targetTeam !== 'none' && targetTeam === teamId));
             const isSalvezzaActive = hasDiceTarget && targetTeam === 'none' && isActive && !isEliminated;
             const isDimmedByDice =
               hasDiceTarget && !isEliminated && !isTarget && !isActive && !isBooked;
 
-            const aliveTeams = ([1, 2, 3] as TeamId[]).filter((tId) => {
-              const maxC = startingMembers[tId] ?? 6;
-              const elimC = eliminatedMembers[tId]?.length ?? 0;
-              return elimC < maxC;
-            });
-            const isWinner = aliveTeams.length === 1 && aliveTeams[0] === teamId;
             const teamBonuses = bonuses[teamId - 1] || [false, false, false, false];
 
             return (
@@ -2242,7 +2354,7 @@ export default function FinaleSquadre_Board({
                     <div className="absolute top-1.5 left-1/2 -translate-x-1/2 z-40 pointer-events-none">
                       <div className="px-4 py-1.5 rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-red-600 border-2 border-red-200 text-white font-black text-xs sm:text-sm uppercase tracking-widest shadow-[0_0_30px_rgba(239,68,68,0.95)] flex items-center gap-2 whitespace-nowrap animate-bounce">
                         <span>🎯</span>
-                        <span>BERSAGLIO DEL DADO</span>
+                        <span>{isDuelTarget ? 'BERSAGLIO • DUELLO' : 'BERSAGLIO DEL DADO'}</span>
                       </div>
                     </div>
                   </>
@@ -2263,7 +2375,7 @@ export default function FinaleSquadre_Board({
                     <div className="absolute inset-0 rounded-3xl border-2 border-amber-300/95 animate-pulse pointer-events-none z-30" />
                     <div className="absolute top-1.5 left-1/2 -translate-x-1/2 z-40 pointer-events-none">
                       <div className="px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 border-2 border-white text-black font-black text-xs sm:text-sm uppercase tracking-widest shadow-[0_0_30px_rgba(251,191,36,0.95)] flex items-center gap-2 whitespace-nowrap animate-pulse">
-                        <span>🎲</span>
+                        <span>{isDuelMode ? '⚔️' : '🎲'}</span>
                         <span>È IL SUO TURNO</span>
                       </div>
                     </div>
@@ -2623,43 +2735,81 @@ export default function FinaleSquadre_Board({
         </div>
 
         {/* ============================================================ */}
-        {/* FLOATING DOCK: Dado + 15 Domande (Presentazione) oppure Completo (Relatore) */}
+        {/* FLOATING DOCK: Dado + Domande (Presentazione) oppure Completo (Relatore) */}
         {/* ============================================================ */}
         {isGamesMode ? (
-          <footer className="bg-black/70 backdrop-blur-2xl border-2 border-amber-300/35 rounded-3xl px-7 py-4 shadow-[0_25px_70px_rgba(0,0,0,0.85)] shrink-0 w-fit mx-auto flex items-center justify-center gap-7">
-            {/* Left: 3D Dice cliccabile anche in Presentazione */}
-            <div className="flex items-center justify-center pr-6 border-r border-white/15">
-              <ProminentDice3D
-                rolling={rolling}
-                isResolving={isResolving}
-                targetFace={diceRollState?.face ?? dieTargetFace}
-                rollId={diceRollState?.rollId ?? 0}
-                onRoll={rollDice}
-                canRollBonus={false}
-                onUseBonusRoll={handleUseBonusRoll}
-                hidePrompt
-              />
-            </div>
+          <footer
+            className={`bg-black/75 backdrop-blur-2xl border-2 rounded-3xl px-7 py-4 shadow-[0_25px_70px_rgba(0,0,0,0.85)] shrink-0 w-fit mx-auto flex items-center justify-center gap-7 transition-all duration-500 ${
+              isQuestionPickerPhase
+                ? 'border-amber-400/90 shadow-[0_0_45px_rgba(245,158,11,0.35)]'
+                : 'border-amber-300/35'
+            }`}
+          >
+            {/* Left: 3D Dice (nascosto automaticamente quando una squadra è eliminata / duello 1v1) */}
+            {!isDiceDisabled && (
+              <div
+                className={`flex flex-col items-center justify-center pr-6 border-r border-white/15 transition-all duration-500 ${
+                  isQuestionPickerPhase ? 'scale-90 opacity-85' : 'scale-100 opacity-100'
+                }`}
+              >
+                <ProminentDice3D
+                  rolling={rolling}
+                  isResolving={isResolving}
+                  targetFace={diceRollState?.face ?? dieTargetFace}
+                  rollId={diceRollState?.rollId ?? 0}
+                  onRoll={rollDice}
+                  canRollBonus={false}
+                  onUseBonusRoll={handleUseBonusRoll}
+                  hidePrompt
+                />
+                {selectedDieFace && DICE_FACES_CONFIG[selectedDieFace] && !rolling && (
+                  <span className="mt-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 text-[10px] font-black uppercase tracking-wider">
+                    🎲 {DICE_FACES_CONFIG[selectedDieFace].labelShort} ➔
+                  </span>
+                )}
+              </div>
+            )}
 
-            {/* Right: Matrice 15 Domande cliccabile (senza tasto Reset) */}
-            <div className="flex flex-col justify-center min-w-[260px]">
+            {/* Right: Matrice Domande cliccabile (senza tasto Reset) */}
+            <div
+              className={`flex flex-col justify-center min-w-[270px] rounded-2xl transition-all duration-500 ${
+                isQuestionPickerPhase
+                  ? 'bg-amber-500/10 ring-2 ring-amber-400/80 p-2.5 shadow-[0_0_25px_rgba(245,158,11,0.25)]'
+                  : !isDiceDisabled && !selectedDieFace && !activeQuestionNum
+                  ? 'opacity-80'
+                  : 'opacity-100'
+              }`}
+            >
               <div className="flex items-center justify-center mb-2">
-                <span className="text-xs uppercase font-black tracking-widest text-amber-200/90">
-                  Domande ({questionNumbers.length - eliminatedQuestions.length} rimaste)
-                </span>
+                {isQuestionPickerPhase ? (
+                  <span className="text-xs uppercase font-black tracking-widest text-amber-300 animate-pulse text-center">
+                    {isDuelMode
+                      ? `⚔️ Scegli la domanda • ${teamNames[activeTeam - 1]}`
+                      : `📜 Scegli la domanda • ${teamNames[activeTeam - 1]}`}
+                  </span>
+                ) : (
+                  <span className="text-xs uppercase font-black tracking-widest text-amber-200/90">
+                    {isDuelMode ? '⚔️ Duello • ' : ''}Domande ({questionNumbers.length - eliminatedQuestions.length} rimaste)
+                  </span>
+                )}
               </div>
 
               <div className="grid grid-cols-5 gap-1.5">
                 {questionNumbers.map((qNum) => {
-                  const isEliminated = eliminatedQuestions.includes(qNum);
+                  const isActiveQuestion = activeQuestionNum === qNum;
+                  const isEliminated = eliminatedQuestions.includes(qNum) && !isActiveQuestion;
                   return (
                     <button
                       key={qNum}
                       type="button"
                       onClick={() => toggleQuestionNumber(qNum)}
                       className={`h-8 rounded-lg font-black text-xs transition-all cursor-pointer flex items-center justify-center ${
-                        isEliminated
+                        isActiveQuestion
+                          ? 'bg-amber-400 text-black border-2 border-white shadow-[0_0_18px_rgba(251,191,36,0.9)] scale-105'
+                          : isEliminated
                           ? 'bg-black/60 text-white/25 border border-white/10 line-through'
+                          : isQuestionPickerPhase
+                          ? 'bg-amber-500/25 hover:bg-amber-400 hover:text-black text-amber-100 border border-amber-400/70 hover:scale-105 shadow-sm'
                           : 'bg-cyan-500/25 hover:bg-cyan-500/45 text-cyan-100 border border-cyan-400/40 hover:scale-105 shadow-sm'
                       }`}
                     >
@@ -2671,24 +2821,30 @@ export default function FinaleSquadre_Board({
             </div>
           </footer>
         ) : (
-        <footer className="bg-black/75 backdrop-blur-2xl border-2 border-white/25 rounded-3xl p-4 sm:p-5 shadow-[0_25px_70px_rgba(0,0,0,0.85)] shrink-0 max-w-6xl mx-auto w-full grid grid-cols-1 md:grid-cols-[230px_1fr_290px] gap-4 items-center">
-          {/* Left: Prominent 3D Dice Console */}
-          <div className="flex justify-center md:justify-start border-b md:border-b-0 md:border-r border-white/15 pb-3 md:pb-0 md:pr-4">
-            <ProminentDice3D
-              rolling={rolling}
-              isResolving={isResolving}
-              targetFace={diceRollState?.face ?? dieTargetFace}
-              rollId={diceRollState?.rollId ?? 0}
-              onRoll={rollDice}
-              canRollBonus={hasDiceBonusAvailable}
-              onUseBonusRoll={handleUseBonusRoll}
-            />
-          </div>
+        <footer
+          className={`bg-black/75 backdrop-blur-2xl border-2 border-white/25 rounded-3xl p-4 sm:p-5 shadow-[0_25px_70px_rgba(0,0,0,0.85)] shrink-0 max-w-6xl mx-auto w-full grid grid-cols-1 gap-4 items-center ${
+            isDiceDisabled ? 'md:grid-cols-[1fr_290px]' : 'md:grid-cols-[230px_1fr_290px]'
+          }`}
+        >
+          {/* Left: Prominent 3D Dice Console (nascosto in duello 1v1 / <= 2 squadre vive) */}
+          {!isDiceDisabled && (
+            <div className="flex justify-center md:justify-start border-b md:border-b-0 md:border-r border-white/15 pb-3 md:pb-0 md:pr-4">
+              <ProminentDice3D
+                rolling={rolling}
+                isResolving={isResolving}
+                targetFace={diceRollState?.face ?? dieTargetFace}
+                rollId={diceRollState?.rollId ?? 0}
+                onRoll={rollDice}
+                canRollBonus={hasDiceBonusAvailable}
+                onUseBonusRoll={handleUseBonusRoll}
+              />
+            </div>
+          )}
 
-          {/* Center: Target Announcement & Resolution Actions */}
-          <div className="flex flex-col items-center justify-center gap-3 px-2">
+          {/* Center: Target Announcement, Active Question Preview & Resolution Actions */}
+          <div className="flex flex-col items-center justify-center gap-2.5 px-2 min-w-0">
             {/* Target Banner (Enlarged and high-contrast) */}
-            <div className="w-full bg-black/60 border border-cyan-400/50 rounded-2xl px-4 py-2 text-center flex flex-wrap items-center justify-center gap-3 shadow-inner">
+            <div className="w-full bg-black/60 border border-cyan-400/50 rounded-2xl px-4 py-2 text-center flex flex-wrap items-center justify-center gap-2.5 shadow-inner">
               {selectedDieFace && DICE_FACES_CONFIG[selectedDieFace] ? (
                 (() => {
                   const meta = DICE_FACES_CONFIG[selectedDieFace];
@@ -2717,6 +2873,12 @@ export default function FinaleSquadre_Board({
                         </span>
                       )}
 
+                      {isQuestionPickerPhase && (
+                        <span className="px-3 py-1 rounded-lg bg-amber-500/25 text-amber-200 font-black text-xs uppercase tracking-wider border border-amber-400/70 animate-pulse">
+                          📜 Scegli il numero di domanda →
+                        </span>
+                      )}
+
                       {/* Transizione automatica in corso dopo l'animazione */}
                       {isResolving && (
                         <span className="px-3 py-1 rounded-lg bg-amber-500/30 text-amber-200 font-black text-xs uppercase tracking-wider border border-amber-400/50 shadow-[0_0_15px_rgba(245,158,11,0.3)] animate-pulse flex items-center gap-1.5">
@@ -2727,6 +2889,37 @@ export default function FinaleSquadre_Board({
                     </>
                   );
                 })()
+              ) : isDuelMode && duelOpponent !== null ? (
+                <>
+                  <span className="px-3 py-1 rounded-lg bg-amber-500/25 text-amber-200 font-black text-sm uppercase tracking-wider border border-amber-400/50 flex items-center gap-1.5">
+                    <span>⚔️</span>
+                    <span>Duello Finale</span>
+                  </span>
+                  <span className="text-white/50 text-base">➔</span>
+                  <span className="px-3 py-1 rounded-lg bg-red-500/30 text-red-200 font-black text-sm uppercase tracking-wider border border-red-400/50 shadow-[0_0_15px_rgba(239,68,68,0.25)] flex items-center gap-1.5">
+                    <span>🎯 Bersaglio:</span>
+                    <span>{teamNames[duelOpponent - 1]} (1 omino)</span>
+                  </span>
+                  {isQuestionPickerPhase && (
+                    <span className="px-3 py-1 rounded-lg bg-amber-500/25 text-amber-200 font-black text-xs uppercase tracking-wider border border-amber-400/70 animate-pulse">
+                      📜 Scegli il numero di domanda →
+                    </span>
+                  )}
+                  {isResolving && (
+                    <span className="px-3 py-1 rounded-lg bg-amber-500/30 text-amber-200 font-black text-xs uppercase tracking-wider border border-amber-400/50 animate-pulse flex items-center gap-1.5">
+                      <span>⏳</span>
+                      <span>Eliminazione... passaggio turno</span>
+                    </span>
+                  )}
+                </>
+              ) : isDuelMode ? (
+                <div className="text-sm font-semibold text-amber-200/90">
+                  ⚔️ Duello Finale — seleziona una delle due squadre rimaste in alto per continuare.
+                </div>
+              ) : winningTeamId !== null ? (
+                <div className="text-sm font-black text-yellow-300 uppercase tracking-wider">
+                  🏆 {teamNames[winningTeamId - 1]} ha vinto la sfida finale!
+                </div>
               ) : (
                 <div className="text-sm font-semibold text-white/70 italic">
                   Lancia il dado per determinare il bersaglio della sfida!
@@ -2734,12 +2927,86 @@ export default function FinaleSquadre_Board({
               )}
             </div>
 
+            {/* Anteprima compatta della domanda selezionata (con risposta SOLO per il relatore e toggle a video) */}
+            {activeQuestionNum !== null && (() => {
+              const tempoRaw = (activeQuestionObj?.tempo || '').toLowerCase();
+              const tempoBadgeClass =
+                tempoRaw === 'passato'
+                  ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+                  : tempoRaw === 'futuro'
+                  ? 'bg-violet-500/20 text-violet-200 border-violet-400/50'
+                  : 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50';
+              const hasQuestionText = Boolean(activeQuestionObj?.testo?.trim());
+              return (
+                <div className="w-full bg-slate-950/85 border border-amber-400/50 rounded-xl px-3 py-2 text-left shadow-inner flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="px-2 py-0.5 rounded bg-amber-400 text-black font-black text-[10px] uppercase tracking-wider shrink-0">
+                        Domanda #{activeQuestionNum}
+                      </span>
+                      {tempoRaw && (
+                        <span className={`px-2 py-0.5 rounded border text-[9px] font-black uppercase tracking-wider shrink-0 ${tempoBadgeClass}`}>
+                          {tempoRaw}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={!hasQuestionText}
+                        onClick={() => setShowQuestionOnScreen((prev) => !prev)}
+                        className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer active:scale-95 disabled:opacity-40 disabled:pointer-events-none ${
+                          showQuestionOnScreen
+                            ? 'bg-amber-400 hover:bg-amber-300 text-black border-white shadow-[0_0_12px_rgba(251,191,36,0.6)] animate-pulse'
+                            : 'bg-cyan-600/30 hover:bg-cyan-500/50 text-cyan-100 border-cyan-400/50'
+                        }`}
+                        title={
+                          hasQuestionText
+                            ? 'Mostra o nascondi il testo della domanda sullo schermo pubblico (la risposta resta nascosta)'
+                            : 'Testo della domanda non configurato nel setup'
+                        }
+                      >
+                        {showQuestionOnScreen ? '📺 In onda (Nascondi)' : '📺 Mostra a video'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveQuestionNum(null);
+                          setShowQuestionOnScreen(false);
+                        }}
+                        className="w-5 h-5 rounded bg-white/10 hover:bg-white/20 text-white/70 hover:text-white text-[10px] font-black flex items-center justify-center cursor-pointer transition-colors"
+                        title="Chiudi anteprima (clicca il numero nella griglia per ripristinarlo)"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-[72px] overflow-y-auto pr-1 space-y-0.5">
+                    {hasQuestionText ? (
+                      <p className="text-[11px] leading-snug text-white/95 font-medium">
+                        {activeQuestionObj!.testo}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] italic text-white/45">
+                        Testo non configurato nel setup per la domanda #{activeQuestionNum}.
+                      </p>
+                    )}
+                    {activeQuestionObj?.risposta?.trim() && (
+                      <p className="text-[11px] leading-snug text-emerald-300 font-bold">
+                        ✓ Risposta: {activeQuestionObj.risposta}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Prominent Outcome Action Buttons */}
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={() => handleOutcome(true)}
-                disabled={!selectedDieFace || isResolving}
+                disabled={!canResolveOutcome}
                 className="px-6 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/35 hover:scale-105 active:scale-95 disabled:opacity-30 disabled:pointer-events-none transition-all flex items-center gap-2 cursor-pointer border border-emerald-400/50"
               >
                 <span className="text-sm">✅</span>
@@ -2749,7 +3016,7 @@ export default function FinaleSquadre_Board({
               <button
                 type="button"
                 onClick={() => handleOutcome(false)}
-                disabled={!selectedDieFace || isResolving}
+                disabled={!canResolveOutcome}
                 className="px-6 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/35 hover:scale-105 active:scale-95 disabled:opacity-30 disabled:pointer-events-none transition-all flex items-center gap-2 cursor-pointer border border-rose-400/50"
               >
                 <span className="text-sm">❌</span>
@@ -2768,16 +3035,32 @@ export default function FinaleSquadre_Board({
             </div>
           </div>
 
-          {/* Right: Question Matrix 1..15 (Prominent and clear) */}
-          <div className="border-t md:border-t-0 md:border-l border-white/15 pt-3 md:pt-0 md:pl-4 flex flex-col justify-center">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs uppercase font-black tracking-wider text-white/80">
-                Domande ({questionNumbers.length - eliminatedQuestions.length} rimaste)
+          {/* Right: Question Matrix (Prominent and highlighted during question-picker phase) */}
+          <div
+            className={`border-t md:border-t-0 md:border-l pt-3 md:pt-0 flex flex-col justify-center transition-all duration-300 ${
+              isQuestionPickerPhase
+                ? 'border-amber-400/80 md:pl-3 bg-amber-500/10 rounded-2xl p-2.5 ring-2 ring-amber-400/70 shadow-[0_0_24px_rgba(245,158,11,0.25)]'
+                : 'border-white/15 md:pl-4'
+            }`}
+          >
+            <div className="flex items-center justify-between mb-2 gap-1.5">
+              <span
+                className={`text-xs uppercase font-black tracking-wider ${
+                  isQuestionPickerPhase ? 'text-amber-300 animate-pulse' : 'text-white/80'
+                }`}
+              >
+                {isQuestionPickerPhase
+                  ? `📜 Scegli (${questionNumbers.length - eliminatedQuestions.length})`
+                  : `Domande (${questionNumbers.length - eliminatedQuestions.length} rimaste)`}
               </span>
               <button
                 type="button"
-                onClick={() => setEliminatedQuestions([])}
-                className="text-[10px] uppercase font-bold text-white/60 hover:text-white bg-white/10 px-2 py-0.5 rounded border border-white/15 transition-colors cursor-pointer"
+                onClick={() => {
+                  setEliminatedQuestions([]);
+                  setActiveQuestionNum(null);
+                  setShowQuestionOnScreen(false);
+                }}
+                className="text-[10px] uppercase font-bold text-white/60 hover:text-white bg-white/10 px-2 py-0.5 rounded border border-white/15 transition-colors cursor-pointer shrink-0"
               >
                 Reset
               </button>
@@ -2785,17 +3068,29 @@ export default function FinaleSquadre_Board({
 
             <div className="grid grid-cols-5 gap-1.5">
               {questionNumbers.map((qNum) => {
-                const isEliminated = eliminatedQuestions.includes(qNum);
+                const isActiveQuestion = activeQuestionNum === qNum;
+                const isEliminated = eliminatedQuestions.includes(qNum) && !isActiveQuestion;
                 return (
                   <button
                     key={qNum}
                     type="button"
                     onClick={() => toggleQuestionNumber(qNum)}
                     className={`h-8 rounded-lg font-black text-xs transition-all cursor-pointer flex items-center justify-center ${
-                      isEliminated
+                      isActiveQuestion
+                        ? 'bg-amber-400 text-black border-2 border-white shadow-[0_0_16px_rgba(251,191,36,0.85)] scale-105'
+                        : isEliminated
                         ? 'bg-black/60 text-white/25 border border-white/10 line-through'
+                        : isQuestionPickerPhase
+                        ? 'bg-amber-500/25 hover:bg-amber-400 hover:text-black text-amber-100 border border-amber-400/70 hover:scale-105 shadow-sm'
                         : 'bg-cyan-500/25 hover:bg-cyan-500/45 text-cyan-100 border border-cyan-400/40 hover:scale-105 shadow-sm'
                     }`}
+                    title={
+                      isActiveQuestion
+                        ? `Domanda #${qNum} attiva (clicca per deselezionare e ripristinare)`
+                        : isEliminated
+                        ? `Domanda #${qNum} già usata (clicca per ripristinare)`
+                        : `Seleziona domanda #${qNum}`
+                    }
                   >
                     {qNum}
                   </button>
@@ -2805,6 +3100,50 @@ export default function FinaleSquadre_Board({
           </div>
         </footer>
         )}
+
+        {/* Overlay domanda attiva a video (SOLO schermo pubblico, opzionale, MAI la risposta) */}
+        {isGamesMode && showQuestionOnScreen && activeQuestionNum !== null && !(winningTeamId !== null && !dismissTrophy) && activeQuestionObj?.testo?.trim() && (() => {
+          const tempoRaw = (activeQuestionObj.tempo || '').toLowerCase();
+          const tempoLabel =
+            tempoRaw === 'passato' ? 'PASSATO' : tempoRaw === 'futuro' ? 'FUTURO' : tempoRaw === 'presente' ? 'PRESENTE' : '';
+          const tempoBadgeClass =
+            tempoRaw === 'passato'
+              ? 'bg-amber-500/20 text-amber-200 border-amber-400/60'
+              : tempoRaw === 'futuro'
+              ? 'bg-violet-500/20 text-violet-200 border-violet-400/60'
+              : 'bg-cyan-500/20 text-cyan-200 border-cyan-400/60';
+          const activeMeta = TEAMS_CONFIG[activeTeam];
+          return (
+            <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm px-10 pb-28 pointer-events-none animate-in fade-in zoom-in-95 duration-300">
+              <div className="relative max-w-4xl w-full rounded-3xl border-2 border-amber-400/75 bg-gradient-to-b from-slate-950/95 via-[#0f1320]/95 to-black/95 px-10 py-8 shadow-[0_30px_90px_rgba(0,0,0,0.9),0_0_60px_rgba(245,158,11,0.28)]">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-amber-400/25">
+                  <div className="flex items-center gap-2.5">
+                    <span className="px-4 py-1 rounded-full bg-amber-400 text-black font-black text-sm uppercase tracking-widest shadow">
+                      Domanda #{activeQuestionNum}
+                    </span>
+                    {tempoLabel && (
+                      <span className={`px-3.5 py-1 rounded-full border font-black text-xs uppercase tracking-widest ${tempoBadgeClass}`}>
+                        {tempoLabel}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/10 border border-white/20">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{ backgroundColor: activeMeta.colorHex }}
+                    />
+                    <span className="text-xs font-black uppercase tracking-widest text-white">
+                      {teamNames[activeTeam - 1] || activeMeta.defaultName}
+                    </span>
+                  </div>
+                </div>
+                <p className="text-center font-bold text-white leading-snug tracking-tight text-[clamp(22px,2.2vw,36px)] drop-shadow-[0_2px_10px_rgba(0,0,0,0.7)]">
+                  {activeQuestionObj.testo}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Grand Victory Trophy Modal Overlay */}
         {winningTeamId !== null && !dismissTrophy && (() => {

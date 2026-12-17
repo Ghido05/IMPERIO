@@ -57,10 +57,11 @@ interface SolutionProps {
   revealAll?: boolean;
   onClose?: () => void;
   isPresenter?: boolean;
+  noPoints?: boolean;
 }
 
 // Componente per la Soluzione Finale (senza assegnazione punti e intestazioni superflue, con spazio per artista/dettagli)
-const Solution: React.FC<SolutionProps> = ({ isVisible, revealAll = false, onClose, isPresenter = false }) => {
+const Solution: React.FC<SolutionProps> = ({ isVisible, revealAll = false, onClose, isPresenter = false, noPoints = false }) => {
   const gameData = useGameData();
   if (!gameData) return null;
 
@@ -126,9 +127,15 @@ const Solution: React.FC<SolutionProps> = ({ isVisible, revealAll = false, onClo
           )}
 
           {/* Badge Punti Soluzione */}
-          <div className="inline-flex items-center gap-2 px-5 py-1.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 font-black text-xs md:text-sm uppercase tracking-widest shadow-lg">
-            <span>⭐</span> +5.000 PT
-          </div>
+          {noPoints ? (
+            <div className="inline-flex items-center gap-2 px-5 py-1.5 rounded-full bg-slate-800/70 border border-white/25 text-slate-200 font-black text-xs md:text-sm uppercase tracking-widest shadow-lg">
+              <span>👁️</span> SOLUZIONE • 0 PT
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-2 px-5 py-1.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 font-black text-xs md:text-sm uppercase tracking-widest shadow-lg">
+              <span>⭐</span> +5.000 PT
+            </div>
+          )}
 
           <h2 className="text-[clamp(24px,3vw,56px)] font-black text-white tracking-tight leading-tight animate-zoom-in drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]">
             {soluzioneTitolo}
@@ -192,20 +199,37 @@ const ClassificaMusicaleBoard = ({
   const [isPlaying, setIsPlaying] = useSyncedState<boolean>(`playstate_${slideId}_playing`, false);
   const [playTrigger, setPlayTrigger] = useSyncedState<number>(`playstate_${slideId}_play_trigger`, 0);
   const [solutionAwarded, setSolutionAwarded] = useSyncedState<boolean>(`playstate_${slideId}_solution_awarded`, false);
+  const [solutionNoPoints, setSolutionNoPoints] = useSyncedState<boolean>(`playstate_${slideId}_solution_no_points`, false);
   const [activeSuspense, setActiveSuspense] = useSyncedState<Box2SuspenseData | null>(`playstate_${slideId}_suspense`, null);
   const [turnOffset, setTurnOffset] = useSyncedState<number>(`playstate_${slideId}_turn_offset`, 0);
+  const [box2StarterIdx, setBox2StarterIdx] = useSyncedState<number | null>('playstate_box2_starter_idx', null);
+  const [box2ActiveTeamIdx, setBox2ActiveTeamIdx] = useSyncedState<number | null>('playstate_box2_active_team_idx', null);
+  const box2ActiveTeamIdxRef = useRef<number | null>(box2ActiveTeamIdx);
+  box2ActiveTeamIdxRef.current = box2ActiveTeamIdx;
+  const lastTurnAdvanceKeyRef = useRef<string | number | null>(null);
   
   // ── Segnalazione Errore Risposta con X centrale a schermo ───────────────────
   const [showError, setShowError] = useSyncedState<boolean>(`playstate_${slideId}_show_error`, false);
   const prevShowErrorRef = useRef<boolean>(showError);
 
   // ── Cronometro sincronizzato (stile Box 4) — Manche Canzoni ────────────────
-  // Parte per la squadra di turno dopo che la traccia audio dello strumento è terminata (5 secondi)
+  // 5s automatici dopo lo stem per tentare la canzone; 7s manuali [C] per rispondere alla lista
   const [timerEndAt, setTimerEndAt] = useSyncedState<number>(`playstate_${slideId}_timer_end`, 0);
+  const [timerTotalSeconds, setTimerTotalSeconds] = useSyncedState<number>(`playstate_${slideId}_timer_total`, 5);
   const [timerDisplay, setTimerDisplay] = useState(0);
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const prevTimerDisplayRef = useRef(0);
   const gongPlayedForRef = useRef<number>(0);
+  const suppressNextAutoTimerRef = useRef<boolean>(false);
+
+  const shouldPlayAudio = React.useMemo(() => {
+    if (!interactive) return false;
+    const mode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mode') : null;
+    const isSandbox = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('sandbox') === 'true' : false;
+    if (mode === 'games' || mode === 'scores' || mode === 'broadcast' || mode === 'broadcast-hud' || mode === 'ipad' || mode === 'obs-remote') return false;
+    return isPresenter || mode === 'presenter' || isSandbox || !mode;
+  }, [interactive, isPresenter]);
+  const isController = shouldPlayAudio;
 
   // Callback richiamata al termine della riproduzione di uno stem
   const handleAudioStemEnded = React.useCallback((pos: number) => {
@@ -224,13 +248,19 @@ const ClassificaMusicaleBoard = ({
     const wasPlaying = prevIsPlayingRef.current;
     prevIsPlayingRef.current = isPlaying;
 
+    if (!isController) return;
     if (wasPlaying && !isPlaying) {
+      if (suppressNextAutoTimerRef.current) {
+        suppressNextAutoTimerRef.current = false;
+        return;
+      }
       if (!activeSuspense && !showSolution && !solutionAwarded) {
         console.log('[ClassificaMusicale] Traccia audio terminata: avvio cronometro 5s');
+        setTimerTotalSeconds(5);
         setTimerEndAt(Date.now() + 5000);
       }
     }
-  }, [isPlaying, activeSuspense, showSolution, solutionAwarded, setTimerEndAt]);
+  }, [isController, isPlaying, activeSuspense, showSolution, solutionAwarded, setTimerTotalSeconds, setTimerEndAt]);
 
   // 2. Quando la scalinata termina e si chiude (transizione activeSuspense: aperto -> null)
   const prevActiveSuspenseRef = useRef<Box2SuspenseData | null>(activeSuspense);
@@ -238,15 +268,17 @@ const ClassificaMusicaleBoard = ({
     const wasSuspense = prevActiveSuspenseRef.current;
     prevActiveSuspenseRef.current = activeSuspense;
 
+    if (!isController) return;
     if (wasSuspense && !activeSuspense) {
       if (wasSuspense.isError) return;
       // Se l'audio NON sta suonando (perché già terminato durante la scalinata o perché l'indizio non ha audio)
       if (!isPlaying && !showSolution && !solutionAwarded) {
         console.log('[ClassificaMusicale] Scalinata chiusa e nessun audio attivo: avvio cronometro 5s');
+        setTimerTotalSeconds(5);
         setTimerEndAt(Date.now() + 5000);
       }
     }
-  }, [activeSuspense, isPlaying, showSolution, solutionAwarded, setTimerEndAt]);
+  }, [isController, activeSuspense, isPlaying, showSolution, solutionAwarded, setTimerTotalSeconds, setTimerEndAt]);
 
   // Nomi squadre sincronizzati da setup
   const [syncedTeamNames] = useSyncedState<string[] | null>('playstate_team_names', null);
@@ -265,14 +297,6 @@ const ClassificaMusicaleBoard = ({
   const teamNames =
     (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3 ? syncedTeamNames : null) ||
     fallbackTeamNames;
-
-  const shouldPlayAudio = React.useMemo(() => {
-    if (!interactive) return false;
-    const mode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mode') : null;
-    const isSandbox = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('sandbox') === 'true' : false;
-    if (mode === 'games' || mode === 'scores' || mode === 'broadcast' || mode === 'broadcast-hud' || mode === 'ipad' || mode === 'obs-remote') return false;
-    return isPresenter || mode === 'presenter' || isSandbox || !mode;
-  }, [interactive, isPresenter]);
 
   const audiosRef = React.useRef<Record<number, HTMLAudioElement>>({});
   const finalAudioRef = React.useRef<HTMLAudioElement | null>(null);
@@ -677,8 +701,9 @@ const ClassificaMusicaleBoard = ({
         osc.start(now + i * 0.015);
         osc.stop(now + 1.7);
       });
+      setTimeout(() => ctx.close().catch(() => {}), 1900);
     } catch (e) {}
-  }, []);
+  }, [shouldPlayAudio]);
 
   // Aggiorna il display del cronometro locale in tempo reale
   useEffect(() => {
@@ -734,9 +759,13 @@ const ClassificaMusicaleBoard = ({
   }, []);
 
   const getBox2StarterIdx = React.useCallback((): number => {
+    if (box2StarterIdx !== null && !Number.isNaN(box2StarterIdx)) {
+      return ((box2StarterIdx % 3) + 3) % 3;
+    }
     const saved = localStorage.getItem('playstate_box2_starter_idx');
-    if (saved !== null) {
-      return parseInt(saved, 10);
+    if (saved !== null && saved !== 'null') {
+      const parsed = parseInt(saved, 10);
+      if (!Number.isNaN(parsed)) return ((parsed % 3) + 3) % 3;
     }
     let lowestIdx = 0;
     for (let i = 1; i < scores.length; i++) {
@@ -744,26 +773,52 @@ const ClassificaMusicaleBoard = ({
         lowestIdx = i;
       }
     }
-    localStorage.setItem('playstate_box2_starter_idx', lowestIdx.toString());
+    if (isController) {
+      setBox2StarterIdx(lowestIdx);
+      localStorage.setItem('playstate_box2_starter_idx', lowestIdx.toString());
+    }
     return lowestIdx;
-  }, [scores]);
+  }, [box2StarterIdx, scores, isController, setBox2StarterIdx]);
 
-  const questionStarterIdx = (getBox2StarterIdx() + (questionNum - 1)) % 3;
+  const questionStarterIdx = (((getBox2StarterIdx() + (questionNum - 1)) % 3) + 3) % 3;
 
-  const getCluePoints = (clueNum: number) => {
+  const getCluePoints = React.useCallback((clueNum: number) => {
     if (clueNum >= 1 && clueNum <= 4) return 1000;
     if (clueNum === 5 || clueNum === 6) return 2000;
     if (clueNum === 7) return 3000;
     return 0;
-  };
+  }, []);
 
-  const getActiveTeamIdx = React.useCallback((currentRevealedCount: number): number => {
-    const savedActive = localStorage.getItem('playstate_box2_active_team_idx');
-    if (savedActive !== null) {
-      return parseInt(savedActive, 10);
+  const getActiveTeamIdx = React.useCallback((): number => {
+    const refVal = box2ActiveTeamIdxRef.current;
+    if (refVal !== null && !Number.isNaN(refVal)) {
+      return ((refVal % 3) + 3) % 3;
     }
-    return (questionStarterIdx + currentRevealedCount + turnOffset) % 3;
+    const savedActive = localStorage.getItem('playstate_box2_active_team_idx');
+    if (savedActive !== null && savedActive !== 'null') {
+      const parsed = parseInt(savedActive, 10);
+      if (!Number.isNaN(parsed)) return ((parsed % 3) + 3) % 3;
+    }
+    return (((questionStarterIdx + turnOffset) % 3) + 3) % 3;
   }, [questionStarterIdx, turnOffset]);
+
+  const advanceToNextTeam = React.useCallback((dedupeKey?: string | number) => {
+    if (!isController) return;
+    if (dedupeKey !== undefined) {
+      if (lastTurnAdvanceKeyRef.current === dedupeKey) return;
+      lastTurnAdvanceKeyRef.current = dedupeKey;
+    }
+    const currentIdx = getActiveTeamIdx();
+    const nextIdx = (currentIdx + 1) % 3;
+    box2ActiveTeamIdxRef.current = nextIdx;
+    setBox2ActiveTeamIdx(nextIdx);
+    setTurnOffset(prev => prev + 1);
+    const stringified = JSON.stringify(nextIdx);
+    localStorage.setItem('playstate_box2_active_team_idx', stringified);
+    window.dispatchEvent(new CustomEvent('local-storage-update', {
+      detail: { key: 'playstate_box2_active_team_idx', value: stringified }
+    }));
+  }, [isController, getActiveTeamIdx, setBox2ActiveTeamIdx, setTurnOffset]);
 
   const triggerRevealClue = React.useCallback((numKey: number) => {
     if (effectiveStep < 1) return; // Non rivelare prima dello step 1
@@ -772,8 +827,8 @@ const ClassificaMusicaleBoard = ({
     if (revealed[numKey]) return;
     if (activeSuspense) return;
 
-    const currentRevealedCount = Object.values(revealed).filter(v => v === true).length;
-    const targetTeamIdx = getActiveTeamIdx(currentRevealedCount);
+    setTimerEndAt(0);
+    const targetTeamIdx = getActiveTeamIdx();
     const cluePoints = getCluePoints(numKey);
     const el = gameData.elementi?.[numKey - 1];
     const clueText = el?.testo || `Strumento ${numKey}`;
@@ -790,7 +845,7 @@ const ClassificaMusicaleBoard = ({
       clueFrase: el?.frase,
       isError: false,
     });
-  }, [effectiveStep, showSolution, showError, revealed, activeSuspense, getActiveTeamIdx, getCluePoints, gameData.elementi, getInstrumentIcon, setActiveSuspense]);
+  }, [effectiveStep, showSolution, showError, revealed, activeSuspense, setTimerEndAt, getActiveTeamIdx, getCluePoints, gameData.elementi, getInstrumentIcon, setActiveSuspense]);
 
   const triggerErrorSuspense = React.useCallback(() => {
     if (effectiveStep < 1) return;
@@ -798,8 +853,8 @@ const ClassificaMusicaleBoard = ({
     if (showError) return; // Non avviare se c'è l'errore X a schermo
     if (activeSuspense) return;
 
-    const currentRevealedCount = Object.values(revealed).filter(v => v === true).length;
-    const targetTeamIdx = getActiveTeamIdx(currentRevealedCount);
+    setTimerEndAt(0);
+    const targetTeamIdx = getActiveTeamIdx();
 
     setActiveSuspense({
       clueIndex: 0,
@@ -810,16 +865,21 @@ const ClassificaMusicaleBoard = ({
       clueText: 'RISPOSTA NON IN CLASSIFICA',
       isError: true,
     });
-  }, [effectiveStep, showSolution, showError, activeSuspense, revealed, getActiveTeamIdx, setActiveSuspense]);
+  }, [effectiveStep, showSolution, showError, activeSuspense, setTimerEndAt, getActiveTeamIdx, setActiveSuspense]);
 
-  // Errore quando viene tentata la risposta (Grande X Rossa a schermo, senza scalinata)
+  // Errore quando viene tentata la risposta o scade il tempo (Grande X Rossa a schermo, passa alla squadra successiva)
   const triggerAnswerError = React.useCallback(() => {
-    if (activeSuspense) return; // Non sovrapporre se la scalinata è già in corso
+    if (activeSuspense || showError) return; // Non sovrapporre se la scalinata o l'errore è già in corso
     if (shouldPlayAudio) box2SuspenseSoundFX.resume();
+    if (isPlaying && !showSolution) {
+      suppressNextAutoTimerRef.current = true;
+      stopAndMuteAllStems();
+      setIsPlaying(false);
+    }
     setTimerEndAt(0);
     setShowError(true);
-    setTurnOffset(prev => prev + 1);
-  }, [activeSuspense, shouldPlayAudio, setTimerEndAt, setShowError, setTurnOffset]);
+    advanceToNextTeam();
+  }, [activeSuspense, showError, shouldPlayAudio, isPlaying, showSolution, stopAndMuteAllStems, setIsPlaying, setTimerEndAt, setShowError, advanceToNextTeam]);
 
   // Gestione spegnimento automatico errore X dopo 900ms (e suono singolo su transizione false -> true)
   useEffect(() => {
@@ -834,12 +894,6 @@ const ClassificaMusicaleBoard = ({
     }
   }, [showError, setShowError, shouldPlayAudio]);
 
-  const isPublicScreen = React.useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    const params = new URLSearchParams(window.location.search);
-    return params.get('mode') === 'games' || (isPresenter === false && params.get('mode') !== null);
-  }, [isPresenter]);
-
   const handleCloseSolution = React.useCallback(() => {
     setShowSolution(false);
     setIsPlaying(false);
@@ -848,13 +902,12 @@ const ClassificaMusicaleBoard = ({
   }, [setShowSolution, setIsPlaying, stopAndMuteAllStems, setTimerEndAt]);
 
   const handleSuspenseReveal = React.useCallback((clueNum: number, targetTeamIdx: number, points: number) => {
-    // Solo la finestra di controllo assegna i punti ed evita doppi conteggi tra finestre
-    if (!isPublicScreen) {
-      const storageKey = `playstate_${slideId}_score_awarded_${clueNum}`;
-      if (!localStorage.getItem(storageKey)) {
-        localStorage.setItem(storageKey, 'true');
-        addScore(targetTeamIdx, points);
-      }
+    // Solo la finestra di controllo assegna i punti e aggiorna lo stato sincronizzato per evitare doppi conteggi tra finestre
+    if (!isController) return;
+    const storageKey = `playstate_${slideId}_score_awarded_${clueNum}`;
+    if (!localStorage.getItem(storageKey)) {
+      localStorage.setItem(storageKey, 'true');
+      addScore(targetTeamIdx, points);
     }
     setRevealed(prev => ({ ...prev, [clueNum]: true }));
     setPointsAssigned(prev => ({ ...prev, [clueNum]: targetTeamIdx + 1 }));
@@ -868,20 +921,23 @@ const ClassificaMusicaleBoard = ({
     } else {
       setIsPlaying(false);
     }
-  }, [slideId, isPublicScreen, addScore, setRevealed, setPointsAssigned, setLatestClue, setPlayTrigger, setIsPlaying, gameData.elementi]);
+  }, [slideId, isController, addScore, setRevealed, setPointsAssigned, setLatestClue, setPlayTrigger, setIsPlaying, gameData.elementi]);
 
   const handleSuspenseComplete = React.useCallback(() => {
-    const wasError = activeSuspense?.isError;
+    if (!isController) return;
+    const suspenseSnap = activeSuspense;
+    const wasError = suspenseSnap?.isError;
     setActiveSuspense(null);
 
     if (wasError) {
-      // In caso di risposta errata: la scalata ha comunicato l'errore, passa il turno alla squadra successiva
-      setTurnOffset(prev => prev + 1);
+      // In caso di risposta non in lista: dopo la scalata rossa passa automaticamente alla squadra successiva
+      advanceToNextTeam(suspenseSnap?.timestamp);
     }
-  }, [activeSuspense?.isError, setActiveSuspense, setTurnOffset]);
+  }, [isController, activeSuspense, setActiveSuspense, advanceToNextTeam]);
 
   const handleGiveSolution = React.useCallback(() => {
     setTimerEndAt(0);
+    suppressNextAutoTimerRef.current = true;
     if (showSolution) {
       // Se la soluzione è già svelata, premere S o Invio torna alla lista senza far ripartire la musica!
       handleCloseSolution();
@@ -890,14 +946,15 @@ const ClassificaMusicaleBoard = ({
 
     // Se la soluzione non è stata ancora assegnata in questa manche/slide, assegna i 5000pt alla squadra di turno
     if (!solutionAwarded) {
-      const currentRevealedCount = Object.values(revealed).filter(v => v === true).length;
-      const targetTeamIdx = getActiveTeamIdx(currentRevealedCount);
-      if (!isPublicScreen) {
-        const solKey = `playstate_${slideId}_score_awarded_solution`;
-        if (!localStorage.getItem(solKey)) {
+      const targetTeamIdx = getActiveTeamIdx();
+      const solKey = `playstate_${slideId}_score_awarded_solution`;
+      const alreadyAwardedOrBlocked = Boolean(localStorage.getItem(solKey));
+      if (!alreadyAwardedOrBlocked) {
+        if (isController) {
           localStorage.setItem(solKey, 'true');
           addScore(targetTeamIdx, 5000);
         }
+        setSolutionNoPoints(false);
       }
       setSolutionAwarded(true);
     }
@@ -915,7 +972,36 @@ const ClassificaMusicaleBoard = ({
 
     // Mostra la soluzione: l'effetto dedicato showSolution farà partire ESCLUSIVAMENTE la traccia finale
     setShowSolution(true);
-  }, [showSolution, handleCloseSolution, solutionAwarded, revealed, getActiveTeamIdx, isPublicScreen, slideId, addScore, setSolutionAwarded, stopAndMuteAllStems, setRevealed, setIsPlaying, setShowSolution, setTimerEndAt]);
+  }, [showSolution, handleCloseSolution, solutionAwarded, getActiveTeamIdx, isController, slideId, addScore, setSolutionNoPoints, setSolutionAwarded, stopAndMuteAllStems, setRevealed, setIsPlaying, setShowSolution, setTimerEndAt]);
+
+  // Svela la soluzione se nessuno la indovina, SENZA assegnare i 5.000 punti
+  const handleRevealSolutionNoPoints = React.useCallback(() => {
+    setTimerEndAt(0);
+    suppressNextAutoTimerRef.current = true;
+    if (effectiveStep < 2) {
+      setStep(2);
+    }
+    if (showSolution) {
+      handleCloseSolution();
+      return;
+    }
+    if (isController) {
+      const solKey = `playstate_${slideId}_score_awarded_solution`;
+      localStorage.setItem(solKey, 'true');
+    }
+    if (!solutionAwarded) {
+      setSolutionAwarded(true);
+      setSolutionNoPoints(true);
+    }
+    stopAndMuteAllStems();
+    const allRevealedObj: Record<number, boolean> = {};
+    for (let i = 1; i <= 7; i++) {
+      allRevealedObj[i] = true;
+    }
+    setRevealed(allRevealedObj);
+    setIsPlaying(true);
+    setShowSolution(true);
+  }, [effectiveStep, setStep, showSolution, handleCloseSolution, isController, slideId, solutionAwarded, setSolutionAwarded, setSolutionNoPoints, stopAndMuteAllStems, setRevealed, setIsPlaying, setShowSolution, setTimerEndAt]);
 
   // Input da tastiera (1-7, S / Invio, M, T, E / X per Errore Risposta, C per Timer)
   useEffect(() => {
@@ -949,6 +1035,9 @@ const ClassificaMusicaleBoard = ({
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         setStep(prev => Math.max(prev - 1, 0));
         return;
+      } else if (key.toLowerCase() === 's' && e.shiftKey) {
+        e.preventDefault();
+        handleRevealSolutionNoPoints();
       } else if (key.toLowerCase() === 's' || key === 'Enter') {
         if (effectiveStep < 2) {
           setStep(2);
@@ -964,11 +1053,12 @@ const ClassificaMusicaleBoard = ({
         // Tasti E e X: mostrano la grande X rossa centrale a schermo (errore risposta tentata)
         triggerAnswerError();
       } else if (key.toLowerCase() === 'c') {
-        // Tasto rapido C: avvia o arresta il timer 5s
+        // Tasto rapido C: avvia o arresta il timer 7s per rispondere alla lista
         if (timerDisplay > 0) {
           setTimerEndAt(0);
         } else {
-          setTimerEndAt(Date.now() + 5000);
+          setTimerTotalSeconds(7);
+          setTimerEndAt(Date.now() + 7000);
         }
       } else if (key.toLowerCase() === 't') {
         setShowTitle(true);
@@ -983,7 +1073,7 @@ const ClassificaMusicaleBoard = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [interactive, triggerRevealClue, triggerErrorSuspense, triggerAnswerError, showSolution, handleGiveSolution, handleCloseSolution, setIsPlaying, setStep, effectiveStep, timerDisplay, setTimerEndAt]);
+  }, [interactive, triggerRevealClue, triggerErrorSuspense, triggerAnswerError, showError, activeSuspense, showSolution, handleGiveSolution, handleRevealSolutionNoPoints, handleCloseSolution, setIsPlaying, setStep, effectiveStep, timerDisplay, setTimerTotalSeconds, setTimerEndAt, setShowTitle]);
 
   const rankingMarkers = [
     { value: 7, top: "34.070%" }, // Giallo (1 indizio)
@@ -997,8 +1087,7 @@ const ClassificaMusicaleBoard = ({
 
   const currentSfondo = (gameData as any).sfondo || '/Icone/sfondi/sfondo_box2_cristalli.jpg';
 
-  const currentRevealedCount = Object.values(revealed).filter(v => v === true).length;
-  const activeTeamIdx = getActiveTeamIdx(currentRevealedCount);
+  const activeTeamIdx = box2ActiveTeamIdx !== null ? (((box2ActiveTeamIdx % 3) + 3) % 3) : getActiveTeamIdx();
   const activeTeamName = teamNames[activeTeamIdx] || `SQUADRA ${activeTeamIdx + 1}`;
   const teamColorConfigs = [
     { text: 'text-red-400', border: 'border-red-500/80', bg: 'bg-red-950/90' },
@@ -1044,7 +1133,7 @@ const ClassificaMusicaleBoard = ({
         
         {/* Barra di controllo Step per il Relatore */}
         {isPresenter && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-slate-900/90 border border-slate-700/80 px-4 py-2 rounded-2xl shadow-2xl backdrop-blur-md">
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 whitespace-nowrap bg-slate-900/90 border border-slate-700/80 px-4 py-2 rounded-2xl shadow-2xl backdrop-blur-md">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1">
               Schermo Pubblico:
             </span>
@@ -1088,7 +1177,8 @@ const ClassificaMusicaleBoard = ({
                 if (timerDisplay > 0) {
                   setTimerEndAt(0);
                 } else {
-                  setTimerEndAt(Date.now() + 5000);
+                  setTimerTotalSeconds(7);
+                  setTimerEndAt(Date.now() + 7000);
                 }
               }}
               className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -1096,10 +1186,10 @@ const ClassificaMusicaleBoard = ({
                   ? 'bg-amber-500 text-slate-950 shadow-md ring-2 ring-amber-400/50 animate-pulse'
                   : 'bg-slate-700/60 hover:bg-slate-700 text-amber-300'
               }`}
-              title="Tasto rapido [C]: Avvia o ferma il timer da 5s per indovinare la canzone"
+              title="Tasto rapido [C]: Avvia o ferma il timer da 7s per dare una risposta della lista"
             >
               <span>⏱</span>
-              <span>{timerDisplay > 0 ? `Timer: ${Math.ceil(timerDisplay)}s (Stop)` : 'Timer 5s [C]'}</span>
+              <span>{timerDisplay > 0 ? `Timer: ${Math.ceil(timerDisplay)}s (Stop)` : 'Avvia Timer 7s [C]'}</span>
             </button>
 
             {/* Pulsante Errore Risposta Tentata (Grande X Rossa a schermo) */}
@@ -1110,7 +1200,7 @@ const ClassificaMusicaleBoard = ({
               title="Tasto rapido [E] o [X]: Mostra la grande X rossa centrale a schermo e passa il turno alla squadra successiva"
             >
               <span>❌</span>
-              <span>Risposta Errata [E / X]</span>
+              <span>Errata / Passa [X]</span>
             </button>
 
             {/* Pulsante Scalata Errata per la lista */}
@@ -1118,10 +1208,21 @@ const ClassificaMusicaleBoard = ({
               type="button"
               onClick={() => triggerErrorSuspense()}
               className="px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 border shadow-md active:scale-95 bg-red-950/80 hover:bg-red-900 border-red-500/60 text-red-300"
-              title="Tasto rapido [ \ ]: Mostra l'animazione della scalinata tutta rossa con errore sulla lista"
+              title="Tasto rapido [ \ ]: Mostra l'animazione della scalinata tutta rossa e passa il turno alla squadra successiva"
             >
               <span>🪜</span>
-              <span>Scalata Errata [\]</span>
+              <span>Non in Lista [\]</span>
+            </button>
+
+            {/* Pulsante Svela Soluzione senza assegnare i 5.000 punti */}
+            <button
+              type="button"
+              onClick={handleRevealSolutionNoPoints}
+              className="px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 border shadow-md active:scale-95 bg-purple-950/85 hover:bg-purple-800 border-purple-400/60 text-purple-200"
+              title="Tasto rapido [Shift+S]: Svela la soluzione se nessuno la indovina, senza assegnare i 5.000 punti"
+            >
+              <span>👁️</span>
+              <span>Svela (0 pt) [Shift+S]</span>
             </button>
           </div>
         )}
@@ -1141,22 +1242,22 @@ const ClassificaMusicaleBoard = ({
           </div>
         )}
 
-        {/* Step 1+: Cronometro 5s — Centrato perfettamente nel varco tra i due banner superiori */}
+        {/* Step 1+: Cronometro — Centrato perfettamente nel varco tra i due banner superiori */}
         {timerDisplay > 0 && !showSolution && effectiveStep >= 1 && (
           <div 
-            onClick={() => setTimerEndAt(0)}
-            className="absolute left-[44.63%] top-[15.092%] -translate-x-1/2 -translate-y-1/2 z-40 animate-zoom-in cursor-pointer select-none group"
-            title="Clicca per fermare il cronometro (oppure premi C)"
+            onClick={() => { if (isPresenter) setTimerEndAt(0); }}
+            className={`absolute left-[44.63%] top-[15.092%] -translate-x-1/2 -translate-y-1/2 z-40 animate-zoom-in select-none group ${isPresenter ? 'cursor-pointer' : 'pointer-events-none'}`}
+            title={isPresenter ? 'Clicca per fermare il cronometro (oppure premi C)' : undefined}
           >
             <div className={`px-4 py-2.5 rounded-2xl backdrop-blur-xl flex flex-col items-center border-2 transition-all duration-300 group-hover:scale-105 active:scale-95 ${
               timerDisplay <= 2
                 ? 'bg-red-950/95 border-red-500 shadow-[0_0_35px_rgba(239,68,68,0.8)] animate-pulse'
                 : 'bg-slate-950/95 border-amber-400/80 shadow-[0_0_35px_rgba(251,191,36,0.6)]'
             }`}>
-              <CountdownTimer seconds={timerDisplay} totalSeconds={5} />
+              <CountdownTimer seconds={timerDisplay} totalSeconds={timerTotalSeconds} />
               <div className="mt-1 flex flex-col items-center">
                 <span className="text-[8px] font-black uppercase tracking-wider text-white/60">
-                  TENTATIVO
+                  {timerTotalSeconds >= 7 ? 'RISPOSTA' : 'TENTATIVO'}
                 </span>
                 <span className={`text-[10px] font-black uppercase tracking-wider ${activeTeamColor.text}`}>
                   {activeTeamName}
@@ -1341,6 +1442,7 @@ const ClassificaMusicaleBoard = ({
               isVisible={showSolution || revealAll} 
               revealAll={revealAll}
               isPresenter={isPresenter}
+              noPoints={solutionNoPoints}
               onClose={handleCloseSolution}
             />
           </>
@@ -1360,6 +1462,7 @@ const ClassificaMusicaleBoard = ({
         categoryTitle={gameData.titolo || (gameData as any).categoria || 'CLASSIFICA MUSICALE'}
         sfondoUrl={currentSfondo}
         canPlayAudio={shouldPlayAudio}
+        teamNames={teamNames}
         onRevealPoint={handleSuspenseReveal}
         onComplete={handleSuspenseComplete}
       />

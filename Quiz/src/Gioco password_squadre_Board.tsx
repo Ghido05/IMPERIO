@@ -56,17 +56,22 @@ export const BussolottiOverlay: React.FC<{
   }, []);
 
   const getBonusSlotIdxForTeam = () => {
+    const unifiedFallback =
+      bussolottiConfig?.immagine_premio_squadra1 ||
+      bussolottiConfig?.immagine_premio_squadra2 ||
+      bussolottiConfig?.immagine_premio_squadra3 ||
+      'dado';
     let key = '';
-    if (teamNum === 1) key = bussolottiConfig?.immagine_premio_squadra1 || 'dado';
-    else if (teamNum === 2) key = bussolottiConfig?.immagine_premio_squadra2 || 'switch';
-    else key = bussolottiConfig?.immagine_premio_squadra3 || 'arco';
+    if (teamNum === 1) key = bussolottiConfig?.immagine_premio_squadra1 || unifiedFallback;
+    else if (teamNum === 2) key = bussolottiConfig?.immagine_premio_squadra2 || unifiedFallback;
+    else key = bussolottiConfig?.immagine_premio_squadra3 || unifiedFallback;
     
     const s = key.toLowerCase().trim();
     if (s === 'dado' || s === '0') return 0;
     if (s === 'switch' || s === '1') return 1;
     if (s === 'arco' || s === '2') return 2;
     if (s === 'scudo' || s === '3') return 3;
-    return (teamNum - 1) % 4;
+    return 0;
   };
 
   const getBonusEmojiForTeam = (): string => {
@@ -350,6 +355,10 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
   const prevTimerDisplayRef = useRef(0);
   const gongPlayedForRef = useRef<number>(0);
 
+  // Cronometro da 10 secondi per il prescelto che deve scegliere la parola indizio (gong gestito da PasswordPresceltiBoard)
+  const [presceltoTimerEndAt] = useSyncedState<number>('password_prescelto_timer_end', 0);
+  const [presceltoTimerDisplay, setPresceltoTimerDisplay] = useState(0);
+
   const shouldPlayAudio = React.useMemo(() => {
     if (!interactive) return false;
     const mode = new URLSearchParams(window.location.search).get('mode');
@@ -381,11 +390,33 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
     prevTimerDisplayRef.current = timerDisplay;
   }, [timerDisplay, suggestionTimerEndAt, shouldPlayAudio]);
 
+  useEffect(() => {
+    if (!presceltoTimerEndAt) {
+      setPresceltoTimerDisplay(0);
+      return;
+    }
+    const tick = () => {
+      setPresceltoTimerDisplay(Math.max(0, (presceltoTimerEndAt - Date.now()) / 1000));
+    };
+    tick();
+    const id = setInterval(tick, 50);
+    return () => clearInterval(id);
+  }, [presceltoTimerEndAt]);
+
   const timerRadius = 54;
   const timerCircumference = 2 * Math.PI * timerRadius;
   const timerProgress = suggestionTimerEndAt > 0 ? timerDisplay / 10 : 0;
   const timerStrokeOffset = timerCircumference * (1 - timerProgress);
   const showSuggestionTimer = effectiveStep === 2 && suggestionTimerEndAt > 0 && timerDisplay > 0;
+
+  const presceltoTimerProgress = presceltoTimerEndAt > 0 ? Math.min(1, Math.max(0, presceltoTimerDisplay / 10)) : 0;
+  const presceltoTimerStrokeOffset = timerCircumference * (1 - presceltoTimerProgress);
+  const showPresceltoTimer =
+    effectiveStep === 2 &&
+    !chosenSuggestion &&
+    !showSuggestionTimer &&
+    presceltoTimerEndAt > 0 &&
+    presceltoTimerDisplay > 0;
 
   const sfondoSpiegazione = (gameDataRaw as any)?.sfondoSpiegazione ||
     (() => {
@@ -1242,6 +1273,61 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
             </div>
           </div>
         )}
+
+        {/* Cronometro circolare in alto a destra per i 10 secondi di scelta indizio del prescelto */}
+        {showPresceltoTimer && (() => {
+          const isUrgent = presceltoTimerDisplay <= 3;
+          const strokeColor = isUrgent ? 'rgb(239 68 68)' : 'rgb(251 191 36)';
+          const glowColor = isUrgent ? 'rgba(239,68,68,0.75)' : 'rgba(251,191,36,0.7)';
+          return (
+            <div
+              className={`absolute top-6 right-10 flex flex-col items-center justify-center bg-zinc-950/90 border-2 p-4 rounded-3xl shadow-2xl backdrop-blur-md z-30 animate-fade-in w-[150px] h-[150px] ${
+                isUrgent ? 'border-red-500/70 animate-pulse' : 'border-amber-400/60'
+              }`}
+            >
+              <span
+                className={`text-[8px] font-black uppercase tracking-widest mb-1.5 text-center leading-tight ${
+                  isUrgent ? 'text-red-400' : 'text-amber-300'
+                }`}
+              >
+                SCELTA INDIZIO
+              </span>
+              <div className="relative w-[90px] h-[90px]">
+                <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r={timerRadius}
+                    fill="none"
+                    stroke="rgb(39 39 42)"
+                    strokeWidth="8"
+                  />
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r={timerRadius}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth="8"
+                    strokeLinecap="round"
+                    strokeDasharray={timerCircumference}
+                    strokeDashoffset={presceltoTimerStrokeOffset}
+                    className="transition-[stroke-dashoffset] duration-100 ease-linear"
+                    style={{ filter: `drop-shadow(0 0 8px ${glowColor})` }}
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className={`text-3xl font-black tabular-nums leading-none ${isUrgent ? 'text-red-400' : 'text-amber-300'}`}>
+                    {Math.ceil(presceltoTimerDisplay)}
+                  </span>
+                  <span className={`text-[8px] font-black uppercase tracking-wider mt-0.5 ${isUrgent ? 'text-red-400/60' : 'text-amber-300/60'}`}>
+                    sec
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {gameOver && (

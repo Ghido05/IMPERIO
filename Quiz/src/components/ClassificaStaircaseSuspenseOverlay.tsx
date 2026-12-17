@@ -28,6 +28,7 @@ interface ClassificaStaircaseSuspenseOverlayProps {
   categoryTitle?: string;
   sfondoUrl?: string;
   canPlayAudio?: boolean;
+  teamNames?: string[];
   onRevealPoint?: (clueNum: number, teamIdx: number, points: number) => void;
   onComplete?: () => void;
 }
@@ -39,6 +40,7 @@ export const ClassificaStaircaseSuspenseOverlay: React.FC<ClassificaStaircaseSus
   categoryTitle = 'CLASSIFICA',
   sfondoUrl = '/Icone/sfondi/sfondo_box2_cristalli.jpg',
   canPlayAudio = true,
+  teamNames,
   onRevealPoint,
   onComplete,
 }) => {
@@ -61,7 +63,7 @@ export const ClassificaStaircaseSuspenseOverlay: React.FC<ClassificaStaircaseSus
   const teamIdx = activeSuspense ? activeSuspense.teamIdx : 0;
 
   // Dati squadra
-  const teamName = teamIdx === 0 ? 'SQUADRA 1' : teamIdx === 1 ? 'SQUADRA 2' : 'SQUADRA 3';
+  const teamName = teamNames?.[teamIdx] || (teamIdx === 0 ? 'SQUADRA 1' : teamIdx === 1 ? 'SQUADRA 2' : 'SQUADRA 3');
   const teamBgBadge = teamIdx === 0 ? 'bg-red-950/80 text-red-300 border-red-500/80 shadow-[0_0_20px_rgba(239,68,68,0.5)]' : teamIdx === 1 ? 'bg-blue-950/80 text-blue-300 border-blue-500/80 shadow-[0_0_20px_rgba(59,130,246,0.5)]' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/80 shadow-[0_0_20px_rgba(16,185,129,0.5)]';
 
   // Configurazione palette colori per ogni gradino (identica al tabellone del Box 2)

@@ -248,6 +248,17 @@ const GameBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPresen
   const [bookedTeam, setBookedTeam] = useSyncedState<number | null>(`playstate_${slideId}_booked_team`, null);
   const [lockedStep, setLockedStep] = useSyncedState<number | null>(`playstate_${slideId}_locked_step`, null);
   const [excludedTeams, setExcludedTeams] = useSyncedState<number[]>(`playstate_${slideId}_excluded_teams`, []);
+  const bookedTeamRef = useRef<number | null>(bookedTeam);
+  bookedTeamRef.current = bookedTeam;
+
+  const stopCurrentAudio = React.useCallback(() => {
+    if (audioRef.current) {
+      try {
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+      } catch {}
+    }
+  }, []);
 
   // L'audio deve suonare SOLO dalla finestra del relatore o in sandbox, mai dalla finestra pubblico/squadre
   const isPresenterMode = React.useMemo(() => {
@@ -314,6 +325,7 @@ const GameBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPresen
   const handleManualBook = (teamNum: number) => {
     if (assignedTeam !== null || bookedTeam !== null) return;
     if ((excludedTeams || []).includes(teamNum)) return;
+    stopCurrentAudio();
     setBookedTeam(teamNum);
     if (lockedStep === null) {
       setLockedStep(step);
@@ -332,6 +344,13 @@ const GameBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPresen
     setExcludedTeams([]);
     sendSerialReset();
   };
+
+  // Quando una squadra si prenota (via buzzer fisico o tastiera), ferma subito l'audio in riproduzione
+  useEffect(() => {
+    if (bookedTeam !== null) {
+      stopCurrentAudio();
+    }
+  }, [bookedTeam, stopCurrentAudio]);
 
   // Cleanup dell'audio all'unmount del componente
   useEffect(() => {
@@ -448,7 +467,7 @@ const GameBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPresen
 
     const isBackingFromSolution = prevStep === 10 && step === 9;
     const isSolutionStep = step === 10;
-    const shouldPlay = stepChanged && (!isAutoAdvancing || isSolutionStep) && !isBackingFromSolution && canPlayAudio;
+    const shouldPlay = stepChanged && (!isAutoAdvancing || isSolutionStep) && !isBackingFromSolution && canPlayAudio && (bookedTeamRef.current === null || isSolutionStep);
 
     if (shouldPlay && audioPath) {
       const newAudio = new Audio(assetUrl(audioPath));

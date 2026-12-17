@@ -43,7 +43,7 @@ export default function SlideRenderer({ type, interactive = true, revealAll = fa
       {type === 'password_prescelti' && <PasswordPresceltiBoard interactive={interactive} isPresenter={isPresenter} />}
       {type === 'classifica_generale' && <ClassificaGeneraleBoard />}
       {type === 'finale_squadre' && <FinaleSquadreBoard isPresenter={isPresenter} interactive={interactive} />}
-      {type === 'scenetta' && <ScenettaBoard interactive={interactive} revealAll={revealAll} />}
+      {type === 'scenetta' && <ScenettaBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
       {type === 'video' && <VideoBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
       {type === 'mappa_torneo' && <MappaTorneoBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
       {type === 'spiegazione_fasi' && <SpiegazioneFasiBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}

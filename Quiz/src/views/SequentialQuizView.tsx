@@ -117,7 +117,7 @@ export function getSlideForBoxQuestion(
           titolo: setupState.box0?.presentazioneSquadre?.titolo || 'PRESENTAZIONE SQUADRE',
           sottotitolo: setupState.box0?.presentazioneSquadre?.sottotitolo || 'I contendenti di IMPERIO',
           sfondo: setupState.box0?.presentazioneSquadre?.sfondo || '',
-          musicaIngresso: setupState.box0?.presentazioneSquadre?.musicaIngresso || '/Audio/ingresso_coppa.mp3',
+          musicaIngresso: setupState.box0?.presentazioneSquadre?.musicaIngresso || '/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3',
           slideId: 'box0_squadre',
           notePresentatore: setupState.box0?.presentazioneSquadre?.notePresentatore || 'Presentazione ufficiale delle tre squadre e ingresso solenne della Coppa.',
         },
@@ -224,16 +224,16 @@ export function getSlideForBoxQuestion(
       5: (setupState.gioco5 as any)?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box5.mp3',
     };
     const boxTransitionAudios: Record<number, string> = {
-      1: setupState.gioco1?.audioTransizione || '/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a',
-      2: setupState.gioco2?.audioTransizione || '/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a',
-      3: setupState.gioco3?.audioTransizione || '/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a',
-      4: (setupState.gioco4 as any)?.audioTransizione || '/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a',
-      5: (setupState.gioco5 as any)?.audioTransizione || '/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a',
+      1: setupState.gioco1?.audioTransizione || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
+      2: setupState.gioco2?.audioTransizione || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
+      3: setupState.gioco3?.audioTransizione || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
+      4: (setupState.gioco4 as any)?.audioTransizione || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
+      5: (setupState.gioco5 as any)?.audioTransizione || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
     };
     const currentVideo = boxVideos[boxNum] || '';
     const currentSfondo = boxSfondi[boxNum] || '';
     const currentAudio = boxAudios[boxNum] || '';
-    const currentTransitionAudio = boxTransitionAudios[boxNum] || '/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a';
+    const currentTransitionAudio = boxTransitionAudios[boxNum] || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3';
     return {
       id: `box${boxNum}_mappa_spiegazione`,
       type: 'mappa_torneo',
@@ -412,8 +412,8 @@ export function getSlideForBoxQuestion(
       ];
       const defaultMusica = [
         '/Audio/strumenti/3_1_supereroi.mp3',
-        '',
-        '',
+        '/Audio/strumenti/3_2_intro_FRAGOLE PANNA CHAMPAGNE (SONG DOLCI).mp3',
+        '/Audio/strumenti/3_3MEDLEY PROGRAMMI TELEVISIVI.mp3',
       ];
       const defaultSfondo = defaultSfondi[num - 1] || '/Icone/sfondi/3_1_superereoi.png';
       const defaultMusicaIntro = defaultMusica[num - 1] || '';
@@ -513,7 +513,8 @@ export function getSlideForBoxQuestion(
         title: (setupState as any).gioco5?.titolo || 'Finale Squadre',
         subtitle: (setupState as any).gioco5?.sottotitolo || 'Box 5',
         sfondo: (setupState as any).gioco5?.sfondoGenerale || '/sfondo_finale_acqua.jpg',
-        numeroDomande: (setupState as any).gioco5?.numeroDomande || 15
+        numeroDomande: (setupState as any).gioco5?.numeroDomande || 15,
+        domande: (setupState as any).gioco5?.domande || []
       }
     };
   }
@@ -729,9 +730,10 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     const savedWinners = localStorage.getItem(`password_winners_order_m${mancheIndex}`) || JSON.stringify([]);
     localStorage.setItem('password_winners_order', savedWinners);
 
-    // Suggestion
+    // Suggestion & Timers
     const savedSugg = localStorage.getItem(`password_chosen_suggestion_m${mancheIndex}`) || '';
     localStorage.setItem('password_chosen_suggestion', savedSugg);
+    localStorage.setItem('password_prescelto_timer_end', '0');
 
     // Bussolotti
     const savedBStatus = localStorage.getItem(`password_bussolotti_status_m${mancheIndex}`) || JSON.stringify({ 1: 'pending', 2: 'pending', 3: 'pending' });
@@ -764,6 +766,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
         'password_winners_order',
         'password_chosen_suggestion',
         'password_suggestion_timer_end',
+        'password_prescelto_timer_end',
         'password_bussolotti_status',
         'password_active_bussolotti',
         'password_bussolotto_score_revealed',

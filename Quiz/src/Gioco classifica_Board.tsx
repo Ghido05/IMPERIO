@@ -38,7 +38,12 @@ const ClassificaBoard = ({
   const [isAutoAdvancing, setIsAutoAdvancing] = useSyncedState(`playstate_${slideId}_auto`, false);
   const [showTitle, setShowTitle] = useSyncedState(`playstate_${slideId}_showtitle`, false);
   const [activeSuspense, setActiveSuspense] = useSyncedState<Box2SuspenseData | null>(`playstate_${slideId}_suspense`, null);
+  const [box2StarterIdx, setBox2StarterIdx] = useSyncedState<number | null>('playstate_box2_starter_idx', null);
+  const [box2ActiveTeamIdx, setBox2ActiveTeamIdx] = useSyncedState<number | null>('playstate_box2_active_team_idx', null);
   const [turnOffset, setTurnOffset] = useSyncedState<number>(`playstate_${slideId}_turn_offset`, 0);
+  const box2ActiveTeamIdxRef = useRef<number | null>(box2ActiveTeamIdx);
+  box2ActiveTeamIdxRef.current = box2ActiveTeamIdx;
+  const lastTurnAdvanceKeyRef = useRef<string | number | null>(null);
   
   // ── Segnalazione Errore Risposta con X centrale a schermo ───────────────────
   const [showError, setShowError] = useSyncedState<boolean>(`playstate_${slideId}_show_error`, false);
@@ -196,8 +201,9 @@ const ClassificaBoard = ({
         osc.start(now + i * 0.015);
         osc.stop(now + 1.7);
       });
+      setTimeout(() => ctx.close().catch(() => {}), 1900);
     } catch (e) {}
-  }, []);
+  }, [shouldPlayAudio]);
 
   // Aggiorna il display del cronometro locale in tempo reale
   useEffect(() => {
@@ -270,10 +276,16 @@ const ClassificaBoard = ({
     return () => clearTimeout(timer);
   }, [revealed, isAutoAdvancing]);
 
+  const isController = shouldPlayAudio;
+
   const getBox2StarterIdx = useCallback((): number => {
+    if (box2StarterIdx !== null && !Number.isNaN(box2StarterIdx)) {
+      return ((box2StarterIdx % 3) + 3) % 3;
+    }
     const saved = localStorage.getItem('playstate_box2_starter_idx');
-    if (saved !== null) {
-      return parseInt(saved, 10);
+    if (saved !== null && saved !== 'null') {
+      const parsed = parseInt(saved, 10);
+      if (!Number.isNaN(parsed)) return ((parsed % 3) + 3) % 3;
     }
     let lowestIdx = 0;
     for (let i = 1; i < scores.length; i++) {
@@ -281,11 +293,14 @@ const ClassificaBoard = ({
         lowestIdx = i;
       }
     }
-    localStorage.setItem('playstate_box2_starter_idx', lowestIdx.toString());
+    if (isController) {
+      setBox2StarterIdx(lowestIdx);
+      localStorage.setItem('playstate_box2_starter_idx', lowestIdx.toString());
+    }
     return lowestIdx;
-  }, [scores]);
+  }, [box2StarterIdx, scores, isController, setBox2StarterIdx]);
 
-  const questionStarterIdx = (getBox2StarterIdx() + (questionNum - 1)) % 3;
+  const questionStarterIdx = (((getBox2StarterIdx() + (questionNum - 1)) % 3) + 3) % 3;
 
   const getCluePoints = useCallback((clueNum: number) => {
     if (clueNum >= 1 && clueNum <= 5) return 1000;
@@ -294,13 +309,36 @@ const ClassificaBoard = ({
     return 0;
   }, []);
 
-  const getActiveTeamIdx = useCallback((currentRevealedCount: number): number => {
-    const savedActive = localStorage.getItem('playstate_box2_active_team_idx');
-    if (savedActive !== null) {
-      return parseInt(savedActive, 10);
+  const getActiveTeamIdx = useCallback((): number => {
+    const refVal = box2ActiveTeamIdxRef.current;
+    if (refVal !== null && !Number.isNaN(refVal)) {
+      return ((refVal % 3) + 3) % 3;
     }
-    return (questionStarterIdx + currentRevealedCount + turnOffset) % 3;
+    const savedActive = localStorage.getItem('playstate_box2_active_team_idx');
+    if (savedActive !== null && savedActive !== 'null') {
+      const parsed = parseInt(savedActive, 10);
+      if (!Number.isNaN(parsed)) return ((parsed % 3) + 3) % 3;
+    }
+    return (((questionStarterIdx + turnOffset) % 3) + 3) % 3;
   }, [questionStarterIdx, turnOffset]);
+
+  const advanceToNextTeam = useCallback((dedupeKey?: string | number) => {
+    if (!isController) return;
+    if (dedupeKey !== undefined) {
+      if (lastTurnAdvanceKeyRef.current === dedupeKey) return;
+      lastTurnAdvanceKeyRef.current = dedupeKey;
+    }
+    const currentIdx = getActiveTeamIdx();
+    const nextIdx = (currentIdx + 1) % 3;
+    box2ActiveTeamIdxRef.current = nextIdx;
+    setBox2ActiveTeamIdx(nextIdx);
+    setTurnOffset(prev => prev + 1);
+    const stringified = JSON.stringify(nextIdx);
+    localStorage.setItem('playstate_box2_active_team_idx', stringified);
+    window.dispatchEvent(new CustomEvent('local-storage-update', {
+      detail: { key: 'playstate_box2_active_team_idx', value: stringified }
+    }));
+  }, [isController, getActiveTeamIdx, setBox2ActiveTeamIdx, setTurnOffset]);
 
   const triggerRevealClue = useCallback((num: number) => {
     if (effectiveStep < 2) return;
@@ -308,8 +346,8 @@ const ClassificaBoard = ({
     if (revealed[num]) return;
     if (activeSuspense) return;
 
-    const currentRevealedCount = Object.values(revealed).filter(v => v === true).length;
-    const targetTeamIdx = getActiveTeamIdx(currentRevealedCount);
+    setTimerEndAt(0);
+    const targetTeamIdx = getActiveTeamIdx();
     const cluePoints = getCluePoints(num);
     const clueElement = gameData.elementi?.[num - 1];
     const clueText = clueElement?.testo || `Indizio ${num}`;
@@ -323,15 +361,15 @@ const ClassificaBoard = ({
       clueText: clueText,
       isError: false,
     });
-  }, [effectiveStep, showError, revealed, activeSuspense, getActiveTeamIdx, getCluePoints, gameData.elementi, setActiveSuspense]);
+  }, [effectiveStep, showError, revealed, activeSuspense, setTimerEndAt, getActiveTeamIdx, getCluePoints, gameData.elementi, setActiveSuspense]);
 
   const triggerErrorSuspense = useCallback(() => {
     if (effectiveStep < 2) return;
     if (showError) return; // Non avviare se c'è l'errore X a schermo
     if (activeSuspense) return;
 
-    const currentRevealedCount = Object.values(revealed).filter(v => v === true).length;
-    const targetTeamIdx = getActiveTeamIdx(currentRevealedCount);
+    setTimerEndAt(0);
+    const targetTeamIdx = getActiveTeamIdx();
 
     setActiveSuspense({
       clueIndex: 0,
@@ -342,16 +380,32 @@ const ClassificaBoard = ({
       clueText: 'RISPOSTA NON IN CLASSIFICA',
       isError: true,
     });
-  }, [effectiveStep, showError, activeSuspense, revealed, getActiveTeamIdx, setActiveSuspense]);
+  }, [effectiveStep, showError, activeSuspense, setTimerEndAt, getActiveTeamIdx, setActiveSuspense]);
 
-  // Errore quando viene tentata la risposta (Grande X Rossa a schermo, senza scalinata)
+  // Errore quando viene tentata la risposta o scade il tempo (Grande X Rossa a schermo, passa alla squadra successiva)
   const triggerAnswerError = useCallback(() => {
-    if (activeSuspense) return; // Non sovrapporre se la scalinata è già in corso
+    if (activeSuspense || showError) return; // Non sovrapporre se la scalinata o l'errore è già in corso
     if (shouldPlayAudio) box2SuspenseSoundFX.resume();
     setTimerEndAt(0);
     setShowError(true);
-    setTurnOffset(prev => prev + 1);
-  }, [activeSuspense, shouldPlayAudio, setTimerEndAt, setShowError, setTurnOffset]);
+    advanceToNextTeam();
+  }, [activeSuspense, showError, shouldPlayAudio, setTimerEndAt, setShowError, advanceToNextTeam]);
+
+  // Svela la soluzione completa se nessuno la indovina, SENZA assegnare i 5.000 punti
+  const handleRevealSolutionNoPoints = useCallback(() => {
+    setTimerEndAt(0);
+    if (effectiveStep < 2) {
+      setStep(2);
+    }
+    if (isController) {
+      const solKey = `playstate_${slideId}_score_awarded_solution`;
+      localStorage.setItem(solKey, 'true');
+    }
+    setIsAutoAdvancing(false);
+    const allRevealed: Record<number, boolean> = {};
+    for (let i = 1; i <= 10; i++) allRevealed[i] = true;
+    setRevealed(allRevealed);
+  }, [effectiveStep, isController, slideId, setTimerEndAt, setStep, setIsAutoAdvancing, setRevealed]);
 
   // Gestione spegnimento automatico errore X dopo 900ms (e suono singolo su transizione false -> true)
   useEffect(() => {
@@ -366,38 +420,33 @@ const ClassificaBoard = ({
     }
   }, [showError, setShowError, shouldPlayAudio]);
 
-  const isPublicScreen = React.useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    const params = new URLSearchParams(window.location.search);
-    return params.get('mode') === 'games' || (isPresenter === false && params.get('mode') !== null);
-  }, [isPresenter]);
-
   const handleSuspenseReveal = useCallback((clueNum: number, targetTeamIdx: number, points: number) => {
-    // Solo la finestra di controllo assegna i punti ed evita doppi conteggi tra finestre
-    if (!isPublicScreen) {
-      const storageKey = `playstate_${slideId}_score_awarded_${clueNum}`;
-      if (!localStorage.getItem(storageKey)) {
-        localStorage.setItem(storageKey, 'true');
-        addScore(targetTeamIdx, points);
-      }
+    // Solo la finestra di controllo assegna i punti e aggiorna lo stato sincronizzato per evitare doppi conteggi tra finestre
+    if (!isController) return;
+    const storageKey = `playstate_${slideId}_score_awarded_${clueNum}`;
+    if (!localStorage.getItem(storageKey)) {
+      localStorage.setItem(storageKey, 'true');
+      addScore(targetTeamIdx, points);
     }
     setRevealed(prev => ({ ...prev, [clueNum]: true }));
     setPointsAssigned(prev => ({ ...prev, [clueNum]: targetTeamIdx + 1 }));
     setLatestClue(clueNum);
-  }, [slideId, isPublicScreen, addScore, setRevealed, setPointsAssigned, setLatestClue]);
+  }, [slideId, isController, addScore, setRevealed, setPointsAssigned, setLatestClue]);
 
   const handleSuspenseComplete = useCallback(() => {
-    const wasError = activeSuspense?.isError;
+    if (!isController) return;
+    const suspenseSnap = activeSuspense;
+    const wasError = suspenseSnap?.isError;
     setActiveSuspense(null);
     if (wasError) {
-      // In caso di risposta errata: la scalata ha comunicato l'errore, passa il turno alla squadra successiva
-      setTurnOffset(prev => prev + 1);
-    } else {
+      // In caso di risposta non in lista: dopo la scalata rossa passa automaticamente alla squadra successiva
+      advanceToNextTeam(suspenseSnap?.timestamp);
+    } else if (suspenseSnap) {
       if (!isGameComplete) {
         setTimerEndAt(Date.now() + 7000);
       }
     }
-  }, [activeSuspense?.isError, setActiveSuspense, setTurnOffset, isGameComplete, setTimerEndAt]);
+  }, [isController, activeSuspense, setActiveSuspense, advanceToNextTeam, isGameComplete, setTimerEndAt]);
 
   // Input da tastiera (1-9 e 0 per 10, S / Invio, E / X per Errore Risposta, C per Timer)
   useEffect(() => {
@@ -437,15 +486,17 @@ const ClassificaBoard = ({
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         setStep(prev => Math.max(prev - 1, 0));
         return;
+      } else if (key.toLowerCase() === 's' && e.shiftKey) {
+        e.preventDefault();
+        handleRevealSolutionNoPoints();
       } else if (key.toLowerCase() === 's' || key === 'Enter') {
         setTimerEndAt(0);
         if (effectiveStep < 2) {
           setStep(2);
         } else {
           if (!isAutoAdvancing && !isGameComplete) {
-            const currentRevealedCount = Object.values(revealed).filter(v => v === true).length;
-            const targetTeamIdx = getActiveTeamIdx(currentRevealedCount);
-            if (!isPublicScreen) {
+            const targetTeamIdx = getActiveTeamIdx();
+            if (isController) {
               const solKey = `playstate_${slideId}_score_awarded_solution`;
               if (!localStorage.getItem(solKey)) {
                 localStorage.setItem(solKey, 'true');
@@ -489,7 +540,7 @@ const ClassificaBoard = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isAutoAdvancing, interactive, triggerRevealClue, triggerErrorSuspense, triggerAnswerError, effectiveStep, setStep, isGameComplete, revealed, getActiveTeamIdx, addScore, setRevealed, setIsAutoAdvancing, setShowTitle, timerDisplay, setTimerEndAt]);
+  }, [isAutoAdvancing, interactive, triggerRevealClue, triggerErrorSuspense, triggerAnswerError, handleRevealSolutionNoPoints, effectiveStep, setStep, isGameComplete, getActiveTeamIdx, isController, slideId, addScore, setRevealed, setIsAutoAdvancing, setShowTitle, timerDisplay, setTimerEndAt, shouldPlayAudio, activeSuspense, showError]);
 
   const rankingMarkers = [
     { value: 10, top: "31.389%" },
@@ -506,8 +557,7 @@ const ClassificaBoard = ({
 
   const currentSfondo = (gameData as any).sfondo || '/Icone/sfondi/sfondo_box2_cristalli.jpg';
 
-  const currentRevealedCount = Object.values(revealed).filter(v => v === true).length;
-  const activeTeamIdx = getActiveTeamIdx(currentRevealedCount);
+  const activeTeamIdx = box2ActiveTeamIdx !== null ? (((box2ActiveTeamIdx % 3) + 3) % 3) : getActiveTeamIdx();
   const activeTeamName = teamNames[activeTeamIdx] || `SQUADRA ${activeTeamIdx + 1}`;
   const teamColorConfigs = [
     { text: 'text-red-400', border: 'border-red-500/80', bg: 'bg-red-950/90' },
@@ -553,7 +603,7 @@ const ClassificaBoard = ({
         
         {/* Barra di controllo Step per il Relatore */}
         {isPresenter && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-slate-900/90 border border-slate-700/80 px-4 py-2 rounded-2xl shadow-2xl backdrop-blur-md">
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 whitespace-nowrap bg-slate-900/90 border border-slate-700/80 px-4 py-2 rounded-2xl shadow-2xl backdrop-blur-md">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 mr-1">
               Schermo Pubblico:
             </span>
@@ -605,10 +655,10 @@ const ClassificaBoard = ({
                   ? 'bg-amber-500 text-slate-950 shadow-md ring-2 ring-amber-400/50 animate-pulse'
                   : 'bg-slate-700/60 hover:bg-slate-700 text-amber-300'
               }`}
-              title="Tasto rapido [C]: Avvia o ferma il timer da 7s per indovinare l'immagine"
+              title="Tasto rapido [C]: Avvia o ferma il timer da 7s"
             >
               <span>⏱</span>
-              <span>{timerDisplay > 0 ? `Timer: ${Math.ceil(timerDisplay)}s (Stop)` : 'Timer 7s [C]'}</span>
+              <span>{timerDisplay > 0 ? `Timer: ${Math.ceil(timerDisplay)}s (Stop)` : 'Avvia Timer 7s [C]'}</span>
             </button>
 
             {/* Pulsante Errore Risposta Tentata (Grande X Rossa a schermo) */}
@@ -619,7 +669,7 @@ const ClassificaBoard = ({
               title="Tasto rapido [E] o [X]: Mostra la grande X rossa centrale a schermo e passa il turno alla squadra successiva"
             >
               <span>❌</span>
-              <span>Risposta Errata [E / X]</span>
+              <span>Errata / Passa [X]</span>
             </button>
 
             {/* Pulsante Scalata Errata per la lista */}
@@ -627,10 +677,22 @@ const ClassificaBoard = ({
               type="button"
               onClick={() => triggerErrorSuspense()}
               className="px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 border shadow-md active:scale-95 bg-red-950/80 hover:bg-red-900 border-red-500/60 text-red-300"
-              title="Tasto rapido [ \ ]: Mostra l'animazione della scalinata tutta rossa con errore sulla lista"
+              title="Tasto rapido [ \ ]: Mostra l'animazione della scalinata tutta rossa e passa il turno alla squadra successiva"
             >
               <span>🪜</span>
-              <span>Scalata Errata [\]</span>
+              <span>Non in Lista [\]</span>
+            </button>
+
+            {/* Pulsante Svela Soluzione senza assegnare i 5.000 punti */}
+            <button
+              type="button"
+              onClick={handleRevealSolutionNoPoints}
+              disabled={isGameComplete}
+              className="px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 border shadow-md active:scale-95 bg-purple-950/85 hover:bg-purple-800 border-purple-400/60 text-purple-200 disabled:opacity-40 disabled:pointer-events-none"
+              title="Tasto rapido [Shift+S]: Svela la soluzione se nessuno la indovina, senza assegnare i 5.000 punti"
+            >
+              <span>👁️</span>
+              <span>Svela (0 pt) [Shift+S]</span>
             </button>
           </div>
         )}
@@ -840,6 +902,7 @@ const ClassificaBoard = ({
         categoryTitle={gameData.categoria || (gameData as any).soluzione?.categoria || gameData.titolo || 'CLASSIFICA TOP 10'}
         sfondoUrl={currentSfondo}
         canPlayAudio={shouldPlayAudio}
+        teamNames={teamNames}
         onRevealPoint={handleSuspenseReveal}
         onComplete={handleSuspenseComplete}
       />

@@ -41,7 +41,14 @@ export const KNOWN_PUBLIC_ASSETS: Record<string, string> = {
   '0_MilleeunaNadia_versionelunga.mp3': '/Audio/strumenti/0_MilleeunaNadia_versionelunga.mp3',
   'DJ Antoine ft The Beat Shakers   Ma Chérie (_[cut_23sec].mp3': '/Audio/strumenti/DJ Antoine ft The Beat Shakers   Ma Chérie (_[cut_23sec].mp3',
   '4_7_Pedro_Carra.mp3': '/Audio/stacchetto/4_7_Pedro_Carra.mp3',
-  '0_1_2_3_4_5_transizioni_Yocontigo.m4a': '/Audio/stacchetto/0_1_2_3_4_5_transizioni_Yocontigo.m4a',
+  '0_1_2_3_4_5_transizioni_Yocontigo.m4a': '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
+  '0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3': '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
+  '0_1_2_3_4_5_YO CONTIGO TU CONMIGO VERSIONE LUNGA.mp3': '/Audio/strumenti/0_1_2_3_4_5_YO CONTIGO TU CONMIGO VERSIONE LUNGA.mp3',
+  '0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3': '/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3',
+  'ingresso_coppa.mp3': '/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3',
+  '3_2_intro_FRAGOLE PANNA CHAMPAGNE (SONG DOLCI).mp3': '/Audio/strumenti/3_2_intro_FRAGOLE PANNA CHAMPAGNE (SONG DOLCI).mp3',
+  '3_3MEDLEY PROGRAMMI TELEVISIVI.mp3': '/Audio/strumenti/3_3MEDLEY PROGRAMMI TELEVISIVI.mp3',
+  '0_1_scenetta_sala_chirurgica.jpg': '/Icone/sfondi/0_1_scenetta_sala_chirurgica.jpg',
   // Audio Spiegazione Box 0 - 4 (nella cartella Spiegazioni)
   'spiegazione_fasi_audio.mp3': '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3',
   '#4 Spiegazione.mp3': '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3',
@@ -176,6 +183,8 @@ export function findKnownPublicAsset(rawNameOrPath: string | undefined | null): 
     if (clean.includes('4_6_Livingstone') || clean.includes('4_6_livingstone')) return '/Icone/sfondi/4_6_Livingstone.jpg';
     if (clean.includes('4_7_Ugolino') || clean.includes('4_7_ugolino')) return '/Icone/sfondi/4_7_Ugolino.jpg';
     if (clean.includes('4_7_Pedro_Carra') || clean.includes('4_7_pedro_carra')) return '/Audio/stacchetto/4_7_Pedro_Carra.mp3';
+    if (clean.includes('0_1_2_3_4_5_transizioni_Yocontigo')) return '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3';
+    if (clean.includes('ingresso_coppa.mp3')) return '/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3';
     if (clean.includes('spiegazione_box1_ambientazione') || clean.includes('ambientazione')) return '/Mappa/spiegazione_box1_ambientazione.jpg';
     if (clean.toLowerCase().includes('spiegazione_box1') && (clean.endsWith('.m4a') || clean.endsWith('.mp3') || clean.endsWith('.wav'))) return '/Audio/Spiegazioni/Spiegazione_box1.mp3';
     if (clean.toLowerCase().includes('spiegazione_box2') && (clean.endsWith('.m4a') || clean.endsWith('.mp3') || clean.endsWith('.wav'))) return '/Audio/Spiegazioni/Spiegazione_box2.mp3';

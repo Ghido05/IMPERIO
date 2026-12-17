@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useGameData } from './context/GameDataContext';
 import { useScores } from './context/ScoreContext';
 import { useSyncedState } from './hooks/useSyncedState';
@@ -92,6 +92,27 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
   );
   const [timerDisplay, setTimerDisplay] = useState<number>(0);
 
+  // Timer sincronizzato da 10s per il prescelto che deve scegliere la parola indizio
+  const [presceltoTimerEndAt, setPresceltoTimerEndAt] = useSyncedState<number>(
+    'password_prescelto_timer_end',
+    0
+  );
+  const [presceltoTimerDisplay, setPresceltoTimerDisplay] = useState<number>(0);
+  const presceltoTimerEndAtRef = useRef<number>(presceltoTimerEndAt);
+  presceltoTimerEndAtRef.current = presceltoTimerEndAt;
+  const prevPresceltoDisplayRef = useRef<number>(0);
+  const presceltoGongPlayedForRef = useRef<number>(0);
+
+  const writePresceltoTimer = useCallback((endAt: number) => {
+    presceltoTimerEndAtRef.current = endAt;
+    setPresceltoTimerEndAt(endAt);
+    const str = String(endAt);
+    localStorage.setItem('password_prescelto_timer_end', str);
+    window.dispatchEvent(new CustomEvent('local-storage-update', {
+      detail: { key: 'password_prescelto_timer_end', value: str }
+    }));
+  }, [setPresceltoTimerEndAt]);
+
   useEffect(() => {
     if (!suggestionTimerEndAt) {
       setTimerDisplay(0);
@@ -104,6 +125,20 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
     const id = setInterval(tick, 50);
     return () => clearInterval(id);
   }, [suggestionTimerEndAt]);
+
+  useEffect(() => {
+    if (!presceltoTimerEndAt) {
+      setPresceltoTimerDisplay(0);
+      prevPresceltoDisplayRef.current = 0;
+      return;
+    }
+    const tick = () => {
+      setPresceltoTimerDisplay(Math.max(0, (presceltoTimerEndAt - Date.now()) / 1000));
+    };
+    tick();
+    const id = setInterval(tick, 50);
+    return () => clearInterval(id);
+  }, [presceltoTimerEndAt]);
   const [bussolottiStatus, setBussolottiStatus] = useState<Record<RankType, BussolottiStatus>>(() => {
     const stored = localStorage.getItem('password_bussolotti_status');
     try {
@@ -128,6 +163,11 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
       return [];
     }
   });
+
+  const isMancheOver =
+    winnersOrder.length >= 2 ||
+    (winnersOrder.length >= 1 && excludedTeams.length > 0) ||
+    excludedTeams.length >= 2;
 
   const getTeamForRank = (rank: RankType): number | null => {
     if (rank === 1) return winnersOrder[0] || null;
@@ -174,7 +214,7 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
     if (!interactive) return false;
     const mode = new URLSearchParams(window.location.search).get('mode');
     const isSandbox = new URLSearchParams(window.location.search).get('sandbox') === 'true';
-    if (mode === 'games' || mode === 'scores' || mode === 'ipad') return false;
+    if (mode === 'games' || mode === 'scores' || mode === 'ipad' || mode === 'broadcast' || mode === 'broadcast-hud' || mode === 'obs-remote') return false;
     return isPresenter || mode === 'presenter' || isSandbox || !mode;
   }, [interactive, isPresenter]);
 
@@ -192,6 +232,51 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
     }
     prevTimerDisplayRef.current = timerDisplay;
   }, [timerDisplay, suggestionTimerEndAt, shouldPlayAudio]);
+
+  // Gong alla scadenza del timer 10s per la scelta della parola indizio del prescelto (solo controller/relatore)
+  useEffect(() => {
+    if (
+      !ipadMode &&
+      presceltoTimerEndAt > 0 &&
+      prevPresceltoDisplayRef.current > 0 &&
+      presceltoTimerDisplay <= 0 &&
+      presceltoGongPlayedForRef.current !== presceltoTimerEndAt
+    ) {
+      presceltoGongPlayedForRef.current = presceltoTimerEndAt;
+      if (shouldPlayAudio) {
+        templeSoundFX.playSuggestionGong();
+      }
+    }
+    prevPresceltoDisplayRef.current = presceltoTimerDisplay;
+  }, [ipadMode, presceltoTimerDisplay, presceltoTimerEndAt, shouldPlayAudio]);
+
+  // Avvio automatico (ingresso in Step 2) e arresto del timer 10s prescelto
+  const prevPresceltoStepRef = useRef<{ step: number; manche: number }>({
+    step: presentationStep,
+    manche: currentManche,
+  });
+  useEffect(() => {
+    const prev = prevPresceltoStepRef.current;
+    prevPresceltoStepRef.current = { step: presentationStep, manche: currentManche };
+    if (ipadMode || !shouldPlayAudio) return;
+
+    const shouldStop =
+      presentationStep !== 2 ||
+      activeBussolottiRank !== null ||
+      isMancheOver ||
+      Boolean(chosenSuggestion);
+
+    if (shouldStop) {
+      if (presceltoTimerEndAtRef.current > 0) {
+        writePresceltoTimer(0);
+      }
+      return;
+    }
+
+    if (prev.manche === currentManche && prev.step !== 2 && presentationStep === 2) {
+      writePresceltoTimer(Date.now() + 10000);
+    }
+  }, [ipadMode, shouldPlayAudio, presentationStep, currentManche, activeBussolottiRank, isMancheOver, chosenSuggestion, writePresceltoTimer]);
 
   const activeRevealTs = activeReveal?.timestamp;
   const activeRevealType = activeReveal?.type;
@@ -480,6 +565,9 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
     localStorage.setItem('password_chosen_suggestion', newSugg);
 
     const timerEnd = newSugg ? Date.now() + 10000 : 0;
+    if (newSugg) {
+      writePresceltoTimer(0);
+    }
     setSuggestionTimerEndAt(timerEnd);
     localStorage.setItem('password_suggestion_timer_end', timerEnd.toString());
 
@@ -521,7 +609,8 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
     setActiveReveal(revealData);
     localStorage.setItem('password_active_reveal', JSON.stringify(revealData));
 
-    // Reset suggestion countdown timer on word click
+    // Reset countdown timers on word click
+    writePresceltoTimer(0);
     setSuggestionTimerEndAt(0);
     localStorage.setItem('password_suggestion_timer_end', '0');
 
@@ -582,6 +671,11 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
     localStorage.removeItem('password_chosen_suggestion');
     localStorage.removeItem(`password_chosen_suggestion_m${currentManche}`);
     localStorage.removeItem('password_suggestion_timer_end');
+    if (presentationStep === 2 && activeBussolottiRank === null && !isMancheOver) {
+      writePresceltoTimer(Date.now() + 10000);
+    } else {
+      writePresceltoTimer(0);
+    }
     window.dispatchEvent(new Event('storage'));
     window.dispatchEvent(new CustomEvent('local-storage-update', {
       detail: { key: 'password_current_team', value: targetTeam.toString() }
@@ -613,6 +707,7 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
       'password_active_reveal',
       'password_chosen_suggestion',
       'password_suggestion_timer_end',
+      'password_prescelto_timer_end',
       'password_winners_order',
       'password_bussolotti_status',
       'password_active_bussolotti',
@@ -639,6 +734,7 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
     setPresentationStep(0);
     setAudioPlaying(false);
     setSuggestionTimerEndAt(0);
+    setPresceltoTimerEndAt(0);
     
     const freshStarter = getPasswordBox3StarterIdx(scores, true);
     const firstSeq = getPasswordTurnSequence(0, freshStarter);
@@ -891,6 +987,87 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
                 </div>
               </div>
             </div>
+
+            {/* Timer 10s scelta parola indizio per il prescelto (visibile su Relatore e iPad) */}
+            {!chosenSuggestion && presentationStep === 2 && activeBussolottiRank === null && !isMancheOver && (() => {
+              const isRunning = presceltoTimerEndAt > 0 && presceltoTimerDisplay > 0;
+              const isExpired = presceltoTimerEndAt > 0 && presceltoTimerDisplay <= 0;
+              const isUrgent = (isRunning && presceltoTimerDisplay <= 3) || isExpired;
+              const progressPct = isRunning ? Math.min(100, Math.max(0, (presceltoTimerDisplay / 10) * 100)) : 0;
+              return (
+                <div
+                  className={`mb-3 rounded-xl border px-3 py-2 transition-all ${
+                    isUrgent
+                      ? 'bg-red-950/80 border-red-500/80 shadow-[0_0_20px_rgba(239,68,68,0.35)] animate-pulse'
+                      : isRunning
+                        ? 'bg-amber-950/60 border-amber-400/70 shadow-[0_0_16px_rgba(245,158,11,0.2)]'
+                        : 'bg-slate-900/70 border-slate-700/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-[10px] sm:text-xs font-black uppercase tracking-wider truncate ${
+                        isUrgent ? 'text-red-300' : isRunning ? 'text-amber-300' : 'text-slate-400'
+                      }`}
+                    >
+                      ⏱ Scelta indizio (Prescelto)
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-xs sm:text-sm font-black tabular-nums ${
+                          isUrgent
+                            ? 'bg-red-600 text-white'
+                            : isRunning
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-slate-800 text-slate-300 border border-slate-600'
+                        }`}
+                      >
+                        {isExpired ? 'SCADUTO!' : isRunning ? `${Math.ceil(presceltoTimerDisplay)}s` : '10s'}
+                      </span>
+                      {!ipadMode && (
+                        isRunning ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => writePresceltoTimer(Date.now() + 10000)}
+                              className="px-2 py-0.5 rounded-md bg-slate-700 hover:bg-slate-600 text-amber-200 text-[11px] font-black cursor-pointer transition-all active:scale-95"
+                              title="Riavvia timer 10s"
+                            >
+                              ↺
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => writePresceltoTimer(0)}
+                              className="px-2 py-0.5 rounded-md bg-red-700/80 hover:bg-red-600 text-white text-[11px] font-black cursor-pointer transition-all active:scale-95"
+                              title="Ferma timer"
+                            >
+                              ⏹
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => writePresceltoTimer(Date.now() + 10000)}
+                            className="px-2 py-0.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer transition-all active:scale-95"
+                            title="Avvia timer da 10 secondi per il prescelto"
+                          >
+                            ▶ Avvia 10s
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full rounded-full bg-black/50 overflow-hidden">
+                    <div
+                      className={`h-full transition-[width] duration-75 ease-linear ${
+                        isUrgent ? 'bg-red-500' : 'bg-amber-400'
+                      }`}
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex items-center justify-between mb-2.5">
               <div className="flex items-center gap-2">

@@ -253,9 +253,50 @@ function isVideoOrAudioRef(value: string): boolean {
   return /\.(mp4|webm|mov|mkv|m4v|mp3|wav|m4a|ogg)$/.test(withoutQuery);
 }
 
+const NON_ASSET_TEXT_KEYS = new Set([
+  'notePresentatore',
+  'box0Note',
+  'pausaNote',
+  'itemNotes',
+  'videoPreSiglaNote',
+  'videoSiglaNote',
+  'testo',
+  'titolo',
+  'sottotitolo',
+  'domanda',
+  'indizio',
+  'indizi',
+  'soluzione',
+  'soluzioneTesto',
+  'risposta',
+  'rispostaCorretta',
+  'suggerimenti',
+  'nomiSquadre',
+  'opzioni',
+  'parola',
+  'parolaBomba',
+  'paroleNulle',
+]);
+
+function looksLikeAssetRef(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes('\n') || trimmed.includes('\r')) return false;
+  if (
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('idb://') ||
+    trimmed.startsWith('data:') ||
+    /^https?:\/\//i.test(trimmed)
+  ) {
+    return true;
+  }
+  const withoutQuery = trimmed.split('?')[0];
+  return /\.(png|jpe?g|gif|svg|webp|bmp|avif|mp4|webm|mov|mkv|m4v|ogv|mp3|wav|m4a|ogg|aac|flac)$/i.test(withoutQuery);
+}
+
 export function sanitizeSetupStateWithKnownAssets<T>(obj: T): T {
   if (!obj) return obj;
   if (typeof obj === 'string') {
+    if (!looksLikeAssetRef(obj)) return obj;
     if (!isVideoOrAudioRef(obj) && (obj.includes('1001Nadia') || obj.includes('sfondo_nadia_lampada') || obj.includes('lampada'))) {
       return '/Icone/sfondi/sfondo_nadia_lampada.jpg' as unknown as T;
     }
@@ -300,7 +341,11 @@ export function sanitizeSetupStateWithKnownAssets<T>(obj: T): T {
   if (typeof obj === 'object') {
     const result: any = {};
     for (const [k, v] of Object.entries(obj)) {
-      result[k] = sanitizeSetupStateWithKnownAssets(v);
+      if (NON_ASSET_TEXT_KEYS.has(k) || k.toLowerCase().endsWith('note') || k.toLowerCase().includes('notepresentatore')) {
+        result[k] = v;
+      } else {
+        result[k] = sanitizeSetupStateWithKnownAssets(v);
+      }
     }
     return result;
   }

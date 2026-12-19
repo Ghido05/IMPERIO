@@ -110,7 +110,9 @@ export interface Box0IntroduzioneNadiaSetup {
 export interface Box0Setup {
   scenetta: Box0ScenettaSetup;
   videoPreSigla?: string;
+  videoPreSiglaNote?: string;
   videoSigla?: string;
+  videoSiglaNote?: string;
   presentazioneSquadre?: Box0PresentazioneSquadreSetup;
   provaPulsantiera?: Box0ProvaPulsantieraSetup;
   introduzioneNadia?: Box0IntroduzioneNadiaSetup;
@@ -351,7 +353,9 @@ export function createDefaultBox0Setup(): Box0Setup {
       notePresentatore: DEFAULT_BOX0_RULES,
     },
     videoPreSigla: '',
+    videoPreSiglaNote: 'Video Pre-Sigla prima dell’apertura ufficiale',
     videoSigla: '/Video/sigla_imperio.mp4',
+    videoSiglaNote: 'Sigla ufficiale di inizio torneo',
     presentazioneSquadre: {
       titolo: 'PRESENTAZIONE SQUADRE',
       sottotitolo: 'I contendenti di IMPERIO',
@@ -400,7 +404,9 @@ export function normalizeBox0(raw: any, def: Box0Setup): Box0Setup {
       notePresentatore: raw.scenetta?.notePresentatore !== undefined ? raw.scenetta.notePresentatore : def.scenetta.notePresentatore,
     },
     videoPreSigla: raw.videoPreSigla || '',
+    videoPreSiglaNote: raw.videoPreSiglaNote !== undefined ? raw.videoPreSiglaNote : (def.videoPreSiglaNote || 'Video Pre-Sigla prima dell’apertura ufficiale'),
     videoSigla: raw.videoSigla || '',
+    videoSiglaNote: raw.videoSiglaNote !== undefined ? raw.videoSiglaNote : (def.videoSiglaNote || 'Sigla ufficiale di inizio torneo'),
     presentazioneSquadre: {
       titolo: raw.presentazioneSquadre?.titolo || def.presentazioneSquadre?.titolo || 'PRESENTAZIONE SQUADRE',
       sottotitolo: raw.presentazioneSquadre?.sottotitolo || def.presentazioneSquadre?.sottotitolo || 'I contendenti di IMPERIO',
@@ -693,6 +699,7 @@ export function createDefaultScalettaConfig(): ScalettaConfig {
     breakMinutes: 0,
     mediaDurations: {},
     customDurations: {},
+    itemNotes: {},
     box0Note: '',
     pausaNote: '',
   };
@@ -700,6 +707,14 @@ export function createDefaultScalettaConfig(): ScalettaConfig {
 
 function normalizeScalettaConfig(raw: any, def: ScalettaConfig): ScalettaConfig {
   if (!raw || typeof raw !== 'object') return def;
+  const itemNotes: Record<string, string> = {};
+  if (raw.itemNotes && typeof raw.itemNotes === 'object') {
+    for (const [k, v] of Object.entries(raw.itemNotes)) {
+      if (typeof v === 'string') {
+        itemNotes[k] = v;
+      }
+    }
+  }
   return {
     isGenerated: Boolean(raw.isGenerated),
     startTime: typeof raw.startTime === 'string' && raw.startTime.trim() ? raw.startTime : def.startTime,
@@ -708,6 +723,7 @@ function normalizeScalettaConfig(raw: any, def: ScalettaConfig): ScalettaConfig 
       : def.breakMinutes,
     mediaDurations: raw.mediaDurations && typeof raw.mediaDurations === 'object' ? { ...raw.mediaDurations } : {},
     customDurations: raw.customDurations && typeof raw.customDurations === 'object' ? { ...raw.customDurations } : {},
+    itemNotes,
     box0Note: typeof raw.box0Note === 'string' ? raw.box0Note : '',
     pausaNote: typeof raw.pausaNote === 'string' ? raw.pausaNote : '',
     savedAt: typeof raw.savedAt === 'string' ? raw.savedAt : undefined,
@@ -3463,6 +3479,23 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                     />
                   </label>
                 </div>
+                {/* Note Relatore */}
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">📝 Note Relatore:</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Scrivi qui le note del relatore per il Video Pre-Sigla..."
+                    value={state.box0?.videoPreSiglaNote ?? 'Video Pre-Sigla prima dell’apertura ufficiale'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setState(prev => ({
+                        ...prev,
+                        box0: { ...(prev.box0 || createDefaultBox0Setup()), videoPreSiglaNote: val }
+                      }));
+                    }}
+                    className="w-full bg-black/40 border border-white/10 rounded p-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400"
+                  />
+                </div>
               </div>
 
               {/* 3. Video Sigla */}
@@ -3521,6 +3554,23 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                       }
                     />
                   </label>
+                </div>
+                {/* Note Relatore */}
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">📝 Note Relatore:</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Scrivi qui le note del relatore per il Video Sigla Ufficiale..."
+                    value={state.box0?.videoSiglaNote ?? 'Sigla ufficiale di inizio torneo'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setState(prev => ({
+                        ...prev,
+                        box0: { ...(prev.box0 || createDefaultBox0Setup()), videoSiglaNote: val }
+                      }));
+                    }}
+                    className="w-full bg-black/40 border border-white/10 rounded p-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-indigo-400"
+                  />
                 </div>
               </div>
 

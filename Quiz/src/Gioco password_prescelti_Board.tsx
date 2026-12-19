@@ -261,7 +261,7 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
     if (ipadMode || !shouldPlayAudio) return;
 
     const shouldStop =
-      presentationStep !== 2 ||
+      presentationStep < 3 ||
       activeBussolottiRank !== null ||
       isMancheOver ||
       Boolean(chosenSuggestion);
@@ -273,7 +273,7 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
       return;
     }
 
-    if (prev.manche === currentManche && prev.step !== 2 && presentationStep === 2) {
+    if (prev.manche === currentManche && prev.step < 3 && presentationStep >= 3) {
       writePresceltoTimer(Date.now() + 10000);
     }
   }, [ipadMode, shouldPlayAudio, presentationStep, currentManche, activeBussolottiRank, isMancheOver, chosenSuggestion, writePresceltoTimer]);
@@ -397,10 +397,10 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
         return;
       }
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-        setPresentationStep(prev => Math.min(prev + 1, 2));
+        setPresentationStep(prev => Math.min(prev + 1, 3));
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         setPresentationStep(prev => Math.max(prev - 1, 0));
-      } else if (activeBussolottiRank === null && (e.key === '0' || e.key === '1' || e.key === '2')) {
+      } else if (activeBussolottiRank === null && (e.key === '0' || e.key === '1' || e.key === '2' || e.key === '3')) {
         setPresentationStep(parseInt(e.key, 10));
       } else if (e.key.toLowerCase() === 'm') {
         if (musicaIntro) {
@@ -671,7 +671,7 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
     localStorage.removeItem('password_chosen_suggestion');
     localStorage.removeItem(`password_chosen_suggestion_m${currentManche}`);
     localStorage.removeItem('password_suggestion_timer_end');
-    if (presentationStep === 2 && activeBussolottiRank === null && !isMancheOver) {
+    if (presentationStep >= 3 && activeBussolottiRank === null && !isMancheOver) {
       writePresceltoTimer(Date.now() + 10000);
     } else {
       writePresceltoTimer(0);
@@ -852,6 +852,17 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
             >
               Step 2: Parole & Cerchio
             </button>
+            <button
+              type="button"
+              onClick={() => setPresentationStep(3)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                presentationStep === 3
+                  ? 'bg-yellow-500 text-slate-950 shadow-md ring-2 ring-yellow-400/50'
+                  : 'bg-slate-700/60 hover:bg-slate-700 text-slate-300'
+              }`}
+            >
+              Step 3: 14 Indizi
+            </button>
           </div>
 
           <button 
@@ -913,6 +924,15 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
               }`}
             >
               2: Gioco
+            </div>
+            <div
+              className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-black text-center truncate ${
+                presentationStep === 3
+                  ? 'bg-yellow-500 text-slate-950 shadow ring-1 ring-yellow-400'
+                  : 'bg-slate-700/80 text-slate-300'
+              }`}
+            >
+              3: Indizi
             </div>
           </div>
         </div>
@@ -989,7 +1009,7 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
             </div>
 
             {/* Timer 10s scelta parola indizio per il prescelto (visibile su Relatore e iPad) */}
-            {!chosenSuggestion && presentationStep === 2 && activeBussolottiRank === null && !isMancheOver && (() => {
+            {!chosenSuggestion && presentationStep >= 3 && activeBussolottiRank === null && !isMancheOver && (() => {
               const isRunning = presceltoTimerEndAt > 0 && presceltoTimerDisplay > 0;
               const isExpired = presceltoTimerEndAt > 0 && presceltoTimerDisplay <= 0;
               const isUrgent = (isRunning && presceltoTimerDisplay <= 3) || isExpired;

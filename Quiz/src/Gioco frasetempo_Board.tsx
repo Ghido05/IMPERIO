@@ -68,6 +68,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
   const [calledLetters, setCalledLetters] = useSyncedState<string[]>(`${phrasePrefix}_called_letters`, []);
   const [wrongLetter, setWrongLetter] = useSyncedState<string | null>(`${phrasePrefix}_wrong_letter`, null);
   const [guessTimerEndAt, setGuessTimerEndAt] = useSyncedState<number>(`${phrasePrefix}_guess_timer_end`, 0);
+  const [timerPhase, setTimerPhase] = useSyncedState<'none' | 'letter' | 'final'>(`${phrasePrefix}_timer_phase`, 'none');
   const [showError, setShowError] = useSyncedState<boolean>(`${phrasePrefix}_show_error`, false);
   const prevShowErrorRef = useRef<boolean>(showError);
   const [showSuccess, setShowSuccess] = useSyncedState<boolean>(`${phrasePrefix}_show_success`, false);
@@ -221,9 +222,10 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
     return () => clearTimeout(timer);
   }, [wrongLetter, setWrongLetter]);
 
-  const TOTAL_TURN_SECONDS = 30;
+  const LETTER_TIMER_SECONDS = 7;
+  const FINAL_ANSWER_TIMER_SECONDS = 10;
 
-  // Aggiorna il display del cronometro circolare (30s complessivi dall'aggiudicazione dell'asta)
+  // Aggiorna il display del cronometro circolare (7s per ogni lettera conquistata + 10s finali per la risposta)
   useEffect(() => {
     if (!guessTimerEndAt) {
       setTimerDisplay(0);
@@ -275,6 +277,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
     localStorage.setItem(`${phrasePrefix}_letter_counter`, '15');
     localStorage.setItem(`${phrasePrefix}_wrong_letter`, 'null');
     localStorage.setItem(`${phrasePrefix}_guess_timer_end`, '0');
+    localStorage.setItem(`${phrasePrefix}_timer_phase`, 'none');
     localStorage.setItem(`${phrasePrefix}_step`, '0');
     localStorage.setItem(`${phrasePrefix}_winning_team`, 'null');
     localStorage.setItem(`${phrasePrefix}_score_awarded`, 'false');
@@ -306,6 +309,11 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
       newValue: 'false',
       storageArea: localStorage
     }));
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: `${phrasePrefix}_timer_phase`,
+      newValue: 'none',
+      storageArea: localStorage
+    }));
   }, [phraseList, slideId]);
 
   useEffect(() => {
@@ -314,13 +322,22 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
 
   const processLetter = useCallback((key: string) => {
     if (revealed || calledLetters.includes(key)) return;
+    if (auctionLocked && letterCounter <= 0) return;
 
     const letterInPhrase = targetTokens.some(t => isPhraseLetterToken(t) && getPhraseLetter(t) === key);
 
     setCalledLetters(prev => [...prev, key]);
 
     if (auctionLocked) {
-      setLetterCounter(prev => Math.max(0, prev - 1));
+      const nextCount = Math.max(0, letterCounter - 1);
+      setLetterCounter(nextCount);
+      if (nextCount > 0) {
+        setTimerPhase('letter');
+        setGuessTimerEndAt(Date.now() + LETTER_TIMER_SECONDS * 1000);
+      } else {
+        setTimerPhase('final');
+        setGuessTimerEndAt(Date.now() + FINAL_ANSWER_TIMER_SECONDS * 1000);
+      }
     }
 
     if (letterInPhrase) {
@@ -329,7 +346,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
       setWrongLetter(key);
       playErrorSound();
     }
-  }, [revealed, calledLetters, targetTokens, auctionLocked, setCalledLetters, setLetterCounter, setTokens, setWrongLetter, playErrorSound]);
+  }, [revealed, calledLetters, targetTokens, auctionLocked, letterCounter, setCalledLetters, setLetterCounter, setTimerPhase, setGuessTimerEndAt, setTokens, setWrongLetter, playErrorSound]);
 
   // Audio ref for stacchetto / confirmation song
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -346,6 +363,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
   const handleCorrectGuess = useCallback(() => {
     if (revealed) return;
     setGuessTimerEndAt(0);
+    setTimerPhase('none');
     setShowSuccess(true);
     playTone(523.25, 0.35, 'sine', 0.25);
     setTimeout(() => playTone(659.25, 0.35, 'sine', 0.25), 110);
@@ -376,11 +394,12 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
       awardPointsAndBonus(winningTeamIndex);
       setScoreAwarded(true);
     }
-  }, [revealed, targetTokens, phrase.confermaAudio, winningTeamIndex, scoreAwarded, isPresenter, awardPointsAndBonus, setGuessTimerEndAt, setStep, setTokens, setRevealed, setShowSuccess, playTone]);
+  }, [revealed, targetTokens, phrase.confermaAudio, winningTeamIndex, scoreAwarded, isPresenter, awardPointsAndBonus, setGuessTimerEndAt, setTimerPhase, setStep, setTokens, setRevealed, setShowSuccess, playTone]);
 
   const handleWrongGuess = useCallback(() => {
     if (revealed) return;
     setGuessTimerEndAt(0);
+    setTimerPhase('none');
     if (isPresenter && interactive) box2SuspenseSoundFX.resume();
     setShowError(true);
     setRevealed(true);
@@ -414,7 +433,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
       });
       setScoreAwarded(true);
     }
-  }, [revealed, targetTokens, phrase.confermaAudio, winningTeamIndex, scoreAwarded, isPresenter, interactive, awardPointsAndBonus, setGuessTimerEndAt, setStep, setTokens, setRevealed, setShowError]);
+  }, [revealed, targetTokens, phrase.confermaAudio, winningTeamIndex, scoreAwarded, isPresenter, interactive, awardPointsAndBonus, setGuessTimerEndAt, setTimerPhase, setStep, setTokens, setRevealed, setShowError]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (
@@ -442,6 +461,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
       setRevealed(false);
       setWrongLetter(null);
       setGuessTimerEndAt(0);
+      setTimerPhase('none');
       setStep(0);
       setWinningTeamIndex(null);
       setScoreAwarded(false);
@@ -522,7 +542,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
         processLetter(key);
       }
     }
-  }, [targetTokens, phrase.lettereVisibili, revealed, auctionLocked, step, auctionValue, winningTeamIndex, processLetter, setTokens, setCalledLetters, setLetterCounter, setAuctionValue, setAuctionLocked, setRevealed, setWrongLetter, setGuessTimerEndAt, setStep, setWinningTeamIndex, setScoreAwarded, setShowError, setShowSuccess, handleCorrectGuess, handleWrongGuess, playHammerSound]);
+  }, [targetTokens, phrase.lettereVisibili, revealed, auctionLocked, step, auctionValue, winningTeamIndex, processLetter, setTokens, setCalledLetters, setLetterCounter, setAuctionValue, setAuctionLocked, setRevealed, setWrongLetter, setGuessTimerEndAt, setTimerPhase, setStep, setWinningTeamIndex, setScoreAwarded, setShowError, setShowSuccess, handleCorrectGuess, handleWrongGuess, playHammerSound]);
 
   useEffect(() => {
     if (!interactive) return;
@@ -548,7 +568,23 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
   const auctionSteps = [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
   const timerRadius = 54;
   const timerCircumference = 2 * Math.PI * timerRadius;
-  const timerProgress = guessTimerEndAt > 0 ? Math.min(1, Math.max(0, timerDisplay / TOTAL_TURN_SECONDS)) : 0;
+  const effectiveTimerPhase: 'letter' | 'final' =
+    timerPhase === 'final'
+      ? 'final'
+      : timerPhase === 'letter'
+        ? 'letter'
+        : letterCounter === 0
+          ? 'final'
+          : 'letter';
+  const activeTimerDuration =
+    effectiveTimerPhase === 'final'
+      ? FINAL_ANSWER_TIMER_SECONDS
+      : LETTER_TIMER_SECONDS;
+  const currentLetterStep = Math.min(
+    auctionValue,
+    Math.max(1, auctionValue - letterCounter + 1)
+  );
+  const timerProgress = guessTimerEndAt > 0 ? Math.min(1, Math.max(0, timerDisplay / activeTimerDuration)) : 0;
   const timerStrokeOffset = timerCircumference * (1 - timerProgress);
   const isTimerExpired = guessTimerEndAt > 0 && timerDisplay <= 0;
   const showGuessTimer = auctionLocked && winningTeamIndex !== null && step === 7 && !revealed && guessTimerEndAt > 0;
@@ -766,7 +802,8 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
                   onClick={() => {
                     setWinningTeamIndex(idx);
                     setStep(7);
-                    setGuessTimerEndAt(Date.now() + TOTAL_TURN_SECONDS * 1000);
+                    setTimerPhase('letter');
+                    setGuessTimerEndAt(Date.now() + LETTER_TIMER_SECONDS * 1000);
                     playHammerSound();
                   }}
                   className={`py-4 rounded-xl text-lg font-black text-white uppercase tracking-wider border shadow-lg transition-all transform hover:scale-[1.02] active:scale-[0.97] cursor-pointer
@@ -1078,21 +1115,47 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
           </div>
         )}
 
-        {/* Large Round Timer in alto a destra (30s complessivi: chiamata lettere + risposta) */}
+        {/* Large Round Timer in alto a destra (7s per ogni lettera conquistata + 10s finali per la risposta) */}
         {showGuessTimer && (() => {
-          const isUrgent = isTimerExpired || timerDisplay <= 10;
-          const isPulse = isTimerExpired || timerDisplay <= 5;
-          const strokeColor = isUrgent ? 'rgb(239 68 68)' : 'rgb(251 191 36)';
-          const glowColor = isUrgent ? 'rgba(239,68,68,0.75)' : 'rgba(251,191,36,0.7)';
+          const isFinalPhase = effectiveTimerPhase === 'final';
+          const urgentThreshold = isFinalPhase ? 3 : 2;
+          const isUrgent = isTimerExpired || timerDisplay <= urgentThreshold;
+          const isPulse = isTimerExpired || timerDisplay <= 2;
+          const strokeColor = isUrgent
+            ? 'rgb(239 68 68)'
+            : isFinalPhase
+              ? 'rgb(52 211 153)'
+              : 'rgb(251 191 36)';
+          const glowColor = isUrgent
+            ? 'rgba(239,68,68,0.75)'
+            : isFinalPhase
+              ? 'rgba(52,211,153,0.7)'
+              : 'rgba(251,191,36,0.7)';
+          const borderColorClass = isUrgent
+            ? 'border-red-500/70'
+            : isFinalPhase
+              ? 'border-emerald-400/70'
+              : 'border-amber-400/60';
+          const textColorClass = isUrgent
+            ? 'text-red-400'
+            : isFinalPhase
+              ? 'text-emerald-300'
+              : 'text-amber-300';
+          const subTextColorClass = isUrgent
+            ? 'text-red-400/80'
+            : isFinalPhase
+              ? 'text-emerald-300/70'
+              : 'text-amber-300/60';
+          const timerLabel = isFinalPhase
+            ? 'RISPOSTA FINALE'
+            : `LETTERA ${currentLetterStep}/${auctionValue}`;
           return (
             <div className="absolute top-6 right-10 flex flex-col items-center gap-1.5 z-30 animate-fade-in">
               <div
-                className={`flex flex-col items-center justify-center bg-zinc-950/90 border-2 p-4 rounded-3xl shadow-2xl backdrop-blur-md w-[150px] h-[150px] transition-colors ${
-                  isUrgent ? 'border-red-500/70' : 'border-amber-400/60'
-                } ${isPulse ? 'animate-pulse' : ''}`}
+                className={`flex flex-col items-center justify-center bg-zinc-950/90 border-2 p-4 rounded-3xl shadow-2xl backdrop-blur-md w-[150px] h-[150px] transition-colors ${borderColorClass} ${isPulse ? 'animate-pulse' : ''}`}
               >
-                <span className={`text-[9px] font-black uppercase tracking-widest mb-1.5 ${isUrgent ? 'text-red-400' : 'text-amber-300'}`}>
-                  TEMPO TOTALE
+                <span className={`text-[9px] font-black uppercase tracking-widest mb-1.5 text-center leading-tight ${textColorClass}`}>
+                  {timerLabel}
                 </span>
                 <div className="relative w-[90px] h-[90px]">
                   <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
@@ -1119,10 +1182,10 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
                     />
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className={`text-3xl font-black tabular-nums leading-none ${isUrgent ? 'text-red-400' : 'text-amber-300'}`}>
+                    <span className={`text-3xl font-black tabular-nums leading-none ${textColorClass}`}>
                       {isTimerExpired ? 0 : Math.ceil(timerDisplay)}
                     </span>
-                    <span className={`text-[8px] font-black uppercase tracking-wider mt-0.5 ${isUrgent ? 'text-red-400/80' : 'text-amber-300/60'}`}>
+                    <span className={`text-[8px] font-black uppercase tracking-wider mt-0.5 ${subTextColorClass}`}>
                       {isTimerExpired ? 'SCADUTO' : 'sec'}
                     </span>
                   </div>
@@ -1132,15 +1195,25 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setGuessTimerEndAt(Date.now() + TOTAL_TURN_SECONDS * 1000)}
-                    className="px-2.5 py-1 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-amber-400/50 text-amber-300 text-[10px] font-black uppercase cursor-pointer shadow-lg transition-all active:scale-95"
-                    title="Riavvia il timer da 30 secondi"
+                    onClick={() => {
+                      setTimerPhase(effectiveTimerPhase);
+                      setGuessTimerEndAt(Date.now() + activeTimerDuration * 1000);
+                    }}
+                    className={`px-2.5 py-1 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border text-[10px] font-black uppercase cursor-pointer shadow-lg transition-all active:scale-95 ${
+                      isFinalPhase
+                        ? 'border-emerald-400/50 text-emerald-300'
+                        : 'border-amber-400/50 text-amber-300'
+                    }`}
+                    title={`Riavvia il timer da ${activeTimerDuration} secondi`}
                   >
-                    ↺ 30s
+                    ↺ {activeTimerDuration}s
                   </button>
                   <button
                     type="button"
-                    onClick={() => setGuessTimerEndAt(0)}
+                    onClick={() => {
+                      setGuessTimerEndAt(0);
+                      setTimerPhase('none');
+                    }}
                     className="px-2.5 py-1 rounded-full bg-zinc-900/90 hover:bg-red-900/90 border border-red-500/50 text-red-300 text-[10px] font-black uppercase cursor-pointer shadow-lg transition-all active:scale-95"
                     title="Ferma e nascondi il timer"
                   >
@@ -1154,11 +1227,24 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
         {!showGuessTimer && isPresenter && interactive && auctionLocked && winningTeamIndex !== null && step === 7 && !revealed && (
           <button
             type="button"
-            onClick={() => setGuessTimerEndAt(Date.now() + TOTAL_TURN_SECONDS * 1000)}
-            className="absolute top-6 right-10 z-30 px-3.5 py-2 rounded-full bg-zinc-950/90 hover:bg-amber-500 hover:text-zinc-950 border-2 border-amber-400/60 text-amber-300 text-xs font-black uppercase tracking-wider shadow-xl cursor-pointer transition-all active:scale-95"
-            title="Avvia il timer complessivo da 30 secondi"
+            onClick={() => {
+              const phase = letterCounter === 0 ? 'final' : 'letter';
+              const dur = phase === 'final' ? FINAL_ANSWER_TIMER_SECONDS : LETTER_TIMER_SECONDS;
+              setTimerPhase(phase);
+              setGuessTimerEndAt(Date.now() + dur * 1000);
+            }}
+            className={`absolute top-6 right-10 z-30 px-3.5 py-2 rounded-full bg-zinc-950/90 border-2 text-xs font-black uppercase tracking-wider shadow-xl cursor-pointer transition-all active:scale-95 ${
+              letterCounter === 0
+                ? 'hover:bg-emerald-500 hover:text-zinc-950 border-emerald-400/60 text-emerald-300'
+                : 'hover:bg-amber-500 hover:text-zinc-950 border-amber-400/60 text-amber-300'
+            }`}
+            title={
+              letterCounter === 0
+                ? 'Avvia il timer conclusivo da 10 secondi per la risposta'
+                : 'Avvia il timer da 7 secondi per la lettera'
+            }
           >
-            ⏱ Avvia 30s
+            {letterCounter === 0 ? '⏱ Avvia 10s' : '⏱ Avvia 7s'}
           </button>
         )}
 

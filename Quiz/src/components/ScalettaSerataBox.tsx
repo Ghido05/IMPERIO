@@ -28,6 +28,7 @@ const DEFAULT_SCALETTA_CONFIG: ScalettaConfig = {
   breakMinutes: 0,
   mediaDurations: {},
   customDurations: {},
+  itemNotes: {},
   box0Note: '',
   pausaNote: '',
 };
@@ -63,6 +64,7 @@ export default function ScalettaSerataBox({
       ...(value || {}),
       mediaDurations: value?.mediaDurations || {},
       customDurations: value?.customDurations || {},
+      itemNotes: value?.itemNotes || {},
     }),
     [value]
   );
@@ -160,6 +162,7 @@ export default function ScalettaSerataBox({
       startTime: config.startTime,
       breakMinutes: config.breakMinutes,
       customDurations: config.customDurations,
+      itemNotes: config.itemNotes,
       box0Note: config.box0Note,
       pausaNote: config.pausaNote,
     });
@@ -190,6 +193,15 @@ export default function ScalettaSerataBox({
       customDurations: {
         ...config.customDurations,
         [itemId]: Math.round(safeMin * 60),
+      },
+    });
+  };
+
+  const handleItemNoteChange = (itemId: string, nextNote: string) => {
+    updateConfig({
+      itemNotes: {
+        ...(config.itemNotes || {}),
+        [itemId]: nextNote,
       },
     });
   };
@@ -552,53 +564,70 @@ export default function ScalettaSerataBox({
                   )}
                   {sec.items.map((item) => {
                     const minsValue = Number((item.durationSec / 60).toFixed(2));
+                    const isBox0Row = sec.boxNum === 0;
+                    const itemNoteValue = config.itemNotes?.[item.id] ?? '';
                     return (
                       <div
                         key={item.id}
-                        className={`px-4 py-2.5 flex flex-col md:flex-row md:items-center justify-between gap-2 ${
+                        className={`px-4 py-2.5 ${isBox0Row ? 'space-y-2' : ''} ${
                           item.isNadia ? 'bg-amber-500/5' : ''
                         }`}
                       >
-                        <div className="flex items-start md:items-center gap-3 min-w-0">
-                          <span className="font-mono text-xs font-bold text-amber-200/90 bg-black/40 px-2 py-1 rounded border border-white/10 shrink-0">
-                            {formatClockTime(item.startSec)} – {formatClockTime(item.endSec)}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-                              <span>{item.icon}</span>
-                              <span className="truncate">{item.title}</span>
-                            </div>
-                            {item.subtitle && (
-                              <div className="text-[11px] text-slate-400 truncate">
-                                {item.subtitle}
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+                          <div className="flex items-start md:items-center gap-3 min-w-0">
+                            <span className="font-mono text-xs font-bold text-amber-200/90 bg-black/40 px-2 py-1 rounded border border-white/10 shrink-0">
+                              {formatClockTime(item.startSec)} – {formatClockTime(item.endSec)}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                                <span>{item.icon}</span>
+                                <span className="truncate">{item.title}</span>
                               </div>
-                            )}
+                              {item.subtitle && (
+                                <div className="text-[11px] text-slate-400 truncate">
+                                  {item.subtitle}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2.5 shrink-0 pl-2">
+                            <SourceBadge kind={item.sourceKind} label={item.sourceLabel} />
+                            <div className="flex items-center gap-1 bg-black/40 border border-white/10 rounded px-2 py-1">
+                              <span className="font-mono text-xs font-bold text-white w-11 text-right">
+                                {formatDurationClock(item.durationSec)}
+                              </span>
+                              <span className="text-[10px] text-white/30">|</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={180}
+                                step={0.5}
+                                aria-label={`Durata in minuti per ${item.title}`}
+                                title="Modifica durata in minuti"
+                                value={minsValue}
+                                onChange={(e) =>
+                                  handleDurationChangeMinutes(item.id, parseFloat(e.target.value || '0'))
+                                }
+                                className="w-12 bg-transparent text-[11px] text-amber-300 font-semibold text-right focus:outline-none"
+                              />
+                              <span className="text-[10px] text-white/40">m</span>
+                            </div>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2.5 shrink-0 pl-2">
-                          <SourceBadge kind={item.sourceKind} label={item.sourceLabel} />
-                          <div className="flex items-center gap-1 bg-black/40 border border-white/10 rounded px-2 py-1">
-                            <span className="font-mono text-xs font-bold text-white w-11 text-right">
-                              {formatDurationClock(item.durationSec)}
-                            </span>
-                            <span className="text-[10px] text-white/30">|</span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={180}
-                              step={0.5}
-                              aria-label={`Durata in minuti per ${item.title}`}
-                              title="Modifica durata in minuti"
-                              value={minsValue}
-                              onChange={(e) =>
-                                handleDurationChangeMinutes(item.id, parseFloat(e.target.value || '0'))
-                              }
-                              className="w-12 bg-transparent text-[11px] text-amber-300 font-semibold text-right focus:outline-none"
+                        {isBox0Row && (
+                          <div className="md:pl-[108px]">
+                            <textarea
+                              rows={1}
+                              aria-label={`Testo scaletta per ${item.title}`}
+                              value={itemNoteValue}
+                              onChange={(e) => handleItemNoteChange(item.id, e.target.value)}
+                              placeholder={`Scrivi qui il testo / note per "${item.title}"...`}
+                              className="w-full bg-black/40 border border-indigo-500/30 rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400 leading-relaxed resize-y min-h-[32px]"
                             />
-                            <span className="text-[10px] text-white/40">m</span>
                           </div>
-                        </div>
+                        )}
                       </div>
                     );
                   })}

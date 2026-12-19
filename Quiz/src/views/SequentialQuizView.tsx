@@ -91,7 +91,7 @@ export function getSlideForBoxQuestion(
           titolo: 'VIDEO PRE-SIGLA',
           sottotitolo: 'Imperio VIII — Pre-Sigla',
           slideId: 'box0_presigla',
-          notePresentatore: 'Video Pre-Sigla prima dell’apertura ufficiale',
+          notePresentatore: setupState.box0?.videoPreSiglaNote ?? 'Video Pre-Sigla prima dell’apertura ufficiale',
         },
       };
     }
@@ -105,7 +105,7 @@ export function getSlideForBoxQuestion(
           titolo: 'SIGLA UFFICIALE',
           sottotitolo: 'Imperio VIII — Sigla di Apertura',
           slideId: 'box0_sigla',
-          notePresentatore: 'Sigla ufficiale di inizio torneo',
+          notePresentatore: setupState.box0?.videoSiglaNote ?? 'Sigla ufficiale di inizio torneo',
         },
       };
     }

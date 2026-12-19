@@ -749,10 +749,10 @@ function IpadContent() {
       let note = setupState?.box0?.scenetta?.notePresentatore || '';
       if (activeQuestion === 2 || currentSlideId === 'box0_presigla') {
         label = 'BOX 0 — Video Pre-Sigla';
-        note = 'Video Pre-Sigla prima dell’apertura ufficiale';
+        note = setupState?.box0?.videoPreSiglaNote ?? 'Video Pre-Sigla prima dell’apertura ufficiale';
       } else if (activeQuestion === 3 || currentSlideId === 'box0_sigla') {
         label = 'BOX 0 — Video Sigla';
-        note = 'Sigla ufficiale di inizio torneo';
+        note = setupState?.box0?.videoSiglaNote ?? 'Sigla ufficiale di inizio torneo';
       } else if (activeQuestion === 4 || currentSlideId === 'box0_squadre') {
         label = 'BOX 0 — Presentazione Squadre & Coppa';
         note = setupState?.box0?.presentazioneSquadre?.notePresentatore || 'Presentazione ufficiale delle tre squadre e ingresso solenne della Coppa';
@@ -1142,6 +1142,11 @@ function IpadContent() {
                       Previsto: {formatClockTime(scalettaTiming.currentItem.startSec)} –{' '}
                       {formatClockTime(scalettaTiming.currentItem.endSec)}
                     </div>
+                    {scalettaTiming.currentItem.note && (
+                      <div className="mt-1.5 pt-1.5 border-t border-white/10 text-[10.5px] text-indigo-200 whitespace-pre-wrap leading-relaxed">
+                        📝 {scalettaTiming.currentItem.note}
+                      </div>
+                    )}
                   </div>
                 )}
 

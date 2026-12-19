@@ -17,6 +17,7 @@ export interface ScalettaItem {
   startSec: number;
   endSec: number;
   isNadia?: boolean;
+  note?: string;
 }
 
 export interface ScalettaSection {
@@ -47,6 +48,7 @@ export interface ScalettaOptions {
   startTime: string; // "HH:MM", default "20:30"
   breakMinutes?: number;
   customDurations?: Record<string, number>;
+  itemNotes?: Record<string, string>;
   box0Note?: string;
   pausaNote?: string;
 }
@@ -57,6 +59,7 @@ export interface ScalettaConfig {
   breakMinutes: number;
   mediaDurations: Record<string, number>;
   customDurations: Record<string, number>;
+  itemNotes?: Record<string, string>;
   box0Note?: string;
   pausaNote?: string;
   savedAt?: string;
@@ -316,6 +319,7 @@ export function buildScaletta(
   const startTimeStr = options.startTime || '20:30';
   const startSec = parseStartTimeToSeconds(startTimeStr);
   const customDurations = options.customDurations || {};
+  const itemNotes = options.itemNotes || {};
   let cursorSec = startSec;
   let videosReadCount = 0;
   let videosExpectedCount = 0;
@@ -331,6 +335,8 @@ export function buildScaletta(
     const itemStart = cursorSec;
     const itemEnd = cursorSec + finalDur;
     cursorSec = itemEnd;
+    const rawNote = draft.boxNum === 0 ? itemNotes[draft.id] : undefined;
+    const trimmedNote = typeof rawNote === 'string' ? rawNote.trim() : '';
 
     items.push({
       ...draft,
@@ -340,6 +346,7 @@ export function buildScaletta(
       sourceLabel: hasOverride ? `Modificato (base ${formatDurationClock(defaultDurationSec)})` : draft.sourceLabel,
       startSec: itemStart,
       endSec: itemEnd,
+      note: trimmedNote || draft.note || undefined,
     });
   };
 
@@ -948,6 +955,9 @@ export function buildScalettaPlainText(scaletta: ScalettaResult): string {
       lines.push(
         `  • ${formatClockTime(item.startSec)} → ${formatClockTime(item.endSec)} (${formatDurationClock(item.durationSec)}) ${item.title}${item.subtitle ? ` — ${item.subtitle}` : ''}`
       );
+      if (item.note) {
+        lines.push(`     📝 ${item.note.replace(/\s*\n\s*/g, ' | ')}`);
+      }
     }
     lines.push('');
   }
@@ -996,6 +1006,7 @@ export function buildScalettaPrintHtml(scaletta: ScalettaResult): string {
                 <td>
                   <strong>${esc(it.icon)} ${esc(it.title)}</strong>
                   ${it.subtitle ? `<div class="sub">${esc(it.subtitle)}</div>` : ''}
+                  ${it.note ? `<div class="item-note">📝 ${esc(it.note).replace(/\n/g, '<br/>')}</div>` : ''}
                 </td>
                 <td class="src">${esc(it.sourceLabel)}</td>
               </tr>`
@@ -1031,6 +1042,7 @@ export function buildScalettaPrintHtml(scaletta: ScalettaResult): string {
     th { background: #f4f4f5; font-size: 10px; text-transform: uppercase; color: #52525b; }
     .mono { font-family: ui-monospace, SFMono-Regular, monospace; white-space: nowrap; font-weight: 600; }
     .sub { color: #52525b; font-size: 10px; margin-top: 2px; }
+    .item-note { margin-top: 3px; padding: 3px 6px; background: #eef2ff; border-left: 2px solid #6366f1; color: #312e81; font-size: 9.5px; border-radius: 3px; }
     .src { color: #52525b; font-size: 10px; }
     .nadia-row { background: #fffbeb; }
     @media print { body { margin: 12mm; } }
@@ -1060,6 +1072,7 @@ export function buildScalettaFromSetupState(state: QuizSetupState | null | undef
     startTime: cfg.startTime || '20:30',
     breakMinutes: cfg.breakMinutes || 0,
     customDurations: cfg.customDurations || {},
+    itemNotes: cfg.itemNotes || {},
     box0Note: cfg.box0Note || '',
     pausaNote: cfg.pausaNote || '',
   });

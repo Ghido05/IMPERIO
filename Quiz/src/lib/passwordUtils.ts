@@ -47,6 +47,31 @@ export function getInitialPasswordGrid(mancheData: PasswordMancheGridInput | nul
   return wordsWithSortKey.map(w => ({ ...w.item }));
 }
 
+/**
+ * Generates a deterministic pseudo-random order for the 14 suggestion words
+ * of a specific manche so every screen (Relatore, Schermo Pubblico, iPad)
+ * displays the exact same left/right layout.
+ */
+export function getShuffledPasswordSuggestions(
+  suggestions: string[] | null | undefined,
+  mancheIndex: number
+): string[] {
+  const clean = (Array.isArray(suggestions) ? suggestions : [])
+    .map((s) => (typeof s === 'string' ? s.trim().toUpperCase() : ''))
+    .filter(Boolean);
+
+  let seed = (mancheIndex + 1) * 1597334677;
+  const withSortKey = clean.map((word, idx) => {
+    for (let c = 0; c < word.length; c++) {
+      seed = (seed * 9301 + 49297 + word.charCodeAt(c)) % 233280;
+    }
+    return { word, sortKey: (seed / 233280) + (idx * 0.00001) };
+  });
+
+  withSortKey.sort((a, b) => a.sortKey - b.sortKey);
+  return withSortKey.map((item) => item.word);
+}
+
 export const PASSWORD_STARTER_IDX_KEY = 'password_box3_starter_idx';
 export const PASSWORD_STARTER_LOCKED_KEY = 'password_box3_starter_locked';
 

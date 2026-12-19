@@ -161,17 +161,19 @@
       "sfondo": "/Icone/sfondi/0_1_scenetta_sala_chirurgica.jpg",
       "titolo": "IMPERIO VIII",
       "sottotitolo": "I Prodromi dello Scontro",
-      "testo": "",
-      "notePresentatore": ""
+      "testo": "2 sipari al centro del palco che fanno da sfondo e coprono la lampada della Nadia. Al termine della scenetta si chiudono le tende: viene tolto il materiale scenetta, Nadia si  posiziona dietro la lampada; Irene, Sara e Elena dietro sipario. ",
+      "notePresentatore": "2 sipari al centro del palco che fanno da sfondo e coprono la lampada della Nadia. Al termine della scenetta si chiudono le tende: viene tolto il materiale scenetta, Nadia si  posiziona dietro la lampada; Irene, Sara e Elena dietro sipario. "
     },
     "videoPreSigla": "/Video/0_2_Presigla_LA SFIDA COMINCIA ORA.mp4?v=1797679216490",
+    "videoPreSiglaNote": "parte il presigla:Matteo, Paolo e Defra si preparano in fondo",
     "videoSigla": "/Video/0_3_sigla Imperio VIII.mp4?v=1797679219818",
+    "videoSiglaNote": "sigla: mentre c’è il cambio dalla canzone del re Leone alla sigla di Imperio, Irene, Sara ed Elena sostano i 2 sipari nelle posizioni segnate sul palco (ai lati). Fumo quando appare la lampada di Nadia. Ingresso di Matteo, Defra e Paolo quando appare la scritta Imperio VIII (fumo)... se riusciamo la tiriamo lunga fino alla fine della musica con la sigla in sottofondo dicendo qualcosa ogni tanto. Al termine della sigla Matteo, saluta il Defra e Paolo e li invita a prendere postazione. \n“Buonasera e benvenuti ad Imperio VIII, l’unico gioco che vi permette di smaltire il cenone della Vigilia e il pranzo di Natale. Il sottotitolo di quest’anno è “i regni della conoscenza”, scoprirete poi nel corso della serata il perché. E a proposito di “conoscenza”, vi presento Paolo e il Defra che daranno voce alle vostre risposte. Buonasera e buonasera.\nNon essendoci più loro, ha bisogno di vallette nuove.\n",
     "presentazioneSquadre": {
       "titolo": "PRESENTAZIONE SQUADRE",
       "sottotitolo": "I contendenti di IMPERIO",
       "sfondo": "",
       "musicaIngresso": "/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3",
-      "notePresentatore": "Presentazione ufficiale delle tre squadre e ingresso solenne della Coppa."
+      "notePresentatore": "presentazione squadre: entrano Sara e Elena e Irene, saluti, poi si posizionano per le squadre ognuna introduce la relativa squadra. dopo la presentazione entra il ??? (vestito da maggiordomo) che porta la coppa e la appoggia sulla pretellina dietro la lampada (c’è già anche se la Nadia è dietro?)"
     },
     "provaPulsantiera": {
       "titolo": "PROVA PULSANTIERA",
@@ -186,7 +188,7 @@
       "sfondo": "",
       "audioStacchetto": "/Audio/strumenti/0_MilleeunaNadia_versionelunga.mp3",
       "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_nadia.mp3",
-      "notePresentatore": "Introduzione di Nadia, spiegazione del gettone e delle modalità di invocazione."
+      "notePresentatore": "“ma adesso arrivano anche le brutte notizie: è giusto accogliere tutti e come ogni anno noi abbiamo la nostra tassa da pagare. Inutile dirvi che trascorre tutto l’anno a pensarne mille delle sue. Anzi 1001, perchè quest’anno invece di avere le 1001 e una notte, avremo le 1001 e una Nadia” PARTE VIDEO FUMO DALLA LAMPADA. ALZA IL COPERCHIO QUANDO FINISCE LA PRIMA PARTE DI VIDEO E ESCE FUMO\nMatteo: “Ma dov’è andata tua sorella, l’intelligenza artificiale, che ci è venuta a trovare l’anno scorso?”\n"
     },
     "sfondoSpiegazione": "/Icone/nessuno_img/sfondo_finale_acqua.jpg",
     "videoSpiegazione": "/Icone/nessuno_img/sfondo_finale_acqua.jpg",
@@ -214,14 +216,21 @@
       "/Audio/Spiegazioni/Spiegazione_box5.mp3": 76
     },
     "customDurations": {},
+    "itemNotes": {
+      "box0_scenetta": "2 sipari al centro del palco che fanno da sfondo e coprono la lampada della Nadia. Al termine della scenetta si chiudono le tende: viene tolto il materiale scenetta, Nadia si  posiziona dietro la lampada; Irene, Sara e Elena dietro sipario. ",
+      "box0_presigla": "Parte il presigla:Matteo, Paolo e Defra si preparano in fondo",
+      "box0_sigla": "sigla: mentre c’è il cambio dalla canzone del re Leone alla sigla di Imperio, Irene, Sara ed Elena sostano i 2 sipari nelle posizioni segnate sul palco (ai lati). Fumo quando appare la lampada di Nadia. Ingresso di Matteo, Defra e Paolo quando appare la scritta Imperio VIII (fumo)... se riusciamo la tiriamo lunga fino alla fine della musica con la sigla in sottofondo dicendo qualcosa ogni tanto. Al termine della sigla Matteo, saluta il Defra e Paolo e li invita a prendere postazione. \n“Buonasera e benvenuti ad Imperio VIII, l’unico gioco che vi permette di smaltire il cenone della Vigilia e il pranzo di Natale. Il sottotitolo di quest’anno è “i regni della conoscenza”, scoprirete poi nel corso della serata il perché. E a proposito di “conoscenza”, vi presento Paolo e il Defra che daranno voce alle vostre risposte. Buonasera e buonasera.\nNon essendoci più loro, ha bisogno di vallette nuove.",
+      "box0_squadre": "presentazione squadre: entrano Sara e Elena e Irene, saluti, poi si posizionano per le squadre ognuna introduce la relativa squadra. dopo la presentazione entra il ??? (vestito da maggiordomo) che porta la coppa e la appoggia sulla pretellina dietro la lampada (c’è già anche se la Nadia è dietro?)",
+      "box0_nadia": "“ma adesso arrivano anche le brutte notizie: è giusto accogliere tutti e come ogni anno noi abbiamo la nostra tassa da pagare. Inutile dirvi che trascorre tutto l’anno a pensarne mille delle sue. Anzi 1001, perchè quest’anno invece di avere le 1001 e una notte, avremo le 1001 e una Nadia” PARTE VIDEO FUMO DALLA LAMPADA. ALZA IL COPERCHIO QUANDO FINISCE LA PRIMA PARTE DI VIDEO E ESCE FUMO\nMatteo: “Ma dov’è andata tua sorella, l’intelligenza artificiale, che ci è venuta a trovare l’anno scorso?”"
+    },
     "box0Note": "",
     "pausaNote": "Nel mentre si scelgono le 3 persone per squadra che saranno i prescelti per il gioco 3, così andranno dietro il palco e potranno cominciare a studiare le parole",
-    "savedAt": "2026-12-13T12:27:57.486Z"
+    "savedAt": "2026-12-19T18:01:59.370Z"
   },
   "gioco1": {
     "titolo": "IL MIO NOME è NESSUNO",
     "sottotitolo": "Musica & Immagini",
-    "selectedQuestion": 0,
+    "selectedQuestion": 6,
     "videoSpiegazione": "",
     "sfondoSpiegazione": "/Mappa/spiegazione_box1_ambientazione.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box1.mp3",
@@ -258,7 +267,7 @@
           "confermaAudio": "",
           "soluzione": ""
         },
-        "notePresentatore": ""
+        "notePresentatore": "Cantante: Tono=marrone; Frase:\"Ma farò la cosa giusta perché sono disonesta, Ma da troppo tempo sento che l'amore non mi basta\"; Tornata in hit parade dopo i video su TikTok"
       },
       "2": {
         "tipo": "immagine",
@@ -327,7 +336,7 @@
           "confermaAudio": "",
           "soluzione": "Telemaco "
         },
-        "notePresentatore": "NOTA PER IL PRESENTATORE: È LA TRADUZIONE DEL VERSO \"ALL I WANTED WAS TO BREAK YOUR WALLS\""
+        "notePresentatore": "\"all I wanted was to break your walls\"; Miley Cyrus deve la sua fama iniziale alla serie Disney Hannah Montana, in cui interpretava una normale studentessa di giorno e una popstar segreta di notte, prima di rompere definitivamente con quell'immagine rassicurante diventando un'icona pop ribelle e provocatoria proprio con l'album Bangerz e Wrecking Ball nel 2013."
       },
       "4": {
         "tipo": "immagine",
@@ -420,7 +429,7 @@
           "indizi": [
             "TRA INVENZIONI GENIALI E PURA FANTASCIENZA, \\n SI VIAGGIA NEL TEMPO SFIDANDO LA SCIENZA",
             "UN GIOVANE IN SKATE E UNO SCIENZIATO GENIALE, \\n SFRECCIANO A BORDO DI UN'AUTO SPECIALE",
-            "FINITO NEGLI ANNI IN CUI STUDIAVA SUA MADRE, \\n DEVE FAR Sì CHE S'INNAMORI SUO PADRE",
+            "FINITO NEGLI ANNI IN CUI STUDIAVA SUA MADRE, \\n DEVE FAR SÌ CHE S'INNAMORI SUO PADRE",
             "CON UN FULMINE ESATTO IL MOTORE SI ACCENDE, \\n E UN TORNARE A CIÒ CHE VERRÀ È IL TITOLO CHE T'ATTENDE!"
           ],
           "confermaAudio": "/Audio/strumenti/1_6_macchinadeltempo.mp3",
@@ -910,7 +919,7 @@
   "gioco3": {
     "titolo": "Password",
     "sottotitolo": "Sfida a Squadre & Bussolotti",
-    "selectedQuestion": 3,
+    "selectedQuestion": 1,
     "videoSpiegazione": "",
     "sfondoSpiegazione": "/Icone/sfondi/sfondo_box3_forzieri.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box3.mp3",
@@ -1185,7 +1194,7 @@
       {
         "testo": "PER CAUSA SUA I TEMPLI DI ABU SIMBEL FURONO SPOSTATI",
         "sfondo": "/Icone/sfondi/4_2_digaAssuan.jpg",
-        "confermaAudio": "/Audio/strumenti/4_2_parapapapa.mp3",
+        "confermaAudio": "/Audio/strumenti/4_2_parapapapa.mp3?v=1797586729246",
         "lettereVisibili": [
           1,
           5,

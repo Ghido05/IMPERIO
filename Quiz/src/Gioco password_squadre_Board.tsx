@@ -9,6 +9,7 @@ import {
   getPasswordBox3StarterIdx,
   lockPasswordBox3StarterIdx,
   getPasswordTurnSequence,
+  getShuffledPasswordSuggestions,
   PASSWORD_STARTER_LOCKED_KEY,
   type WordItem,
   type WordType
@@ -341,12 +342,28 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
   const manches = gameDataRaw.manches;
   const gameData = manches[currentManche] || manches[0];
 
+  const shuffledSuggestions = React.useMemo(() => {
+    const rawSuggerimenti = (gameData as any)?.suggerimenti;
+    const legacySuggerimenti = (gameData as any)?.suggerimenti_turni
+      ? (gameData as any).suggerimenti_turni.flat(2)
+      : [];
+    const suggestionsSource: string[] =
+      Array.isArray(rawSuggerimenti) && rawSuggerimenti.some(Boolean)
+        ? rawSuggerimenti
+        : legacySuggerimenti;
+    return getShuffledPasswordSuggestions(suggestionsSource, currentManche);
+  }, [gameData, currentManche]);
+  const leftSuggestions = shuffledSuggestions.slice(0, 7);
+  const rightSuggestions = shuffledSuggestions.slice(7, 14);
+  const showSideSuggestions = (revealAll ? 3 : 0) >= 3;
+
   const [audioPlaying, setAudioPlaying] = useSyncedState<boolean>('playstate_password_squadre_audio_playing', false);
   const [presentationStep, setPresentationStep] = useSyncedState<number>(
     `playstate_password_step_m${currentManche}`,
-    revealAll ? 2 : 0
+    revealAll ? 3 : 0
   );
-  const effectiveStep = revealAll ? 2 : presentationStep;
+  const effectiveStep = revealAll ? 3 : presentationStep;
+  const showSuggestionsColumns = showSideSuggestions || effectiveStep >= 3;
 
 
   // Cronometro da 10 secondi (uguale a quello di Box 4) dopo che è apparsa la parola suggerimento
@@ -407,12 +424,12 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
   const timerCircumference = 2 * Math.PI * timerRadius;
   const timerProgress = suggestionTimerEndAt > 0 ? timerDisplay / 10 : 0;
   const timerStrokeOffset = timerCircumference * (1 - timerProgress);
-  const showSuggestionTimer = effectiveStep === 2 && suggestionTimerEndAt > 0 && timerDisplay > 0;
+  const showSuggestionTimer = effectiveStep >= 2 && suggestionTimerEndAt > 0 && timerDisplay > 0;
 
   const presceltoTimerProgress = presceltoTimerEndAt > 0 ? Math.min(1, Math.max(0, presceltoTimerDisplay / 10)) : 0;
   const presceltoTimerStrokeOffset = timerCircumference * (1 - presceltoTimerProgress);
   const showPresceltoTimer =
-    effectiveStep === 2 &&
+    effectiveStep >= 2 &&
     !chosenSuggestion &&
     !showSuggestionTimer &&
     presceltoTimerEndAt > 0 &&
@@ -502,10 +519,10 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
         return;
       }
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-        setPresentationStep(prev => Math.min(prev + 1, 2));
+        setPresentationStep(prev => Math.min(prev + 1, 3));
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         setPresentationStep(prev => Math.max(prev - 1, 0));
-      } else if (activeBussolottiRank === null && (e.key === '0' || e.key === '1' || e.key === '2')) {
+      } else if (activeBussolottiRank === null && (e.key === '0' || e.key === '1' || e.key === '2' || e.key === '3')) {
         setPresentationStep(parseInt(e.key, 10));
       } else if (e.key.toLowerCase() === 'm') {
         if (musicaIntro) {
@@ -1036,14 +1053,86 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
         )}
       </div>
 
-      {/* STEP 2: Pavimento del Tempio (Mattonelle delle Parole) e Altare Suggerimento */}
+      {/* STEP 2 & 3: Pavimento del Tempio (Mattonelle delle Parole), Altare Suggerimento e 14 Suggerimenti ai lati */}
       <div 
-        className={`absolute inset-0 z-10 flex flex-col items-center justify-center p-6 transition-all duration-700 ease-out ${
-          effectiveStep === 2 
+        className={`absolute inset-0 z-10 flex flex-col items-center justify-center p-4 lg:p-6 transition-all duration-700 ease-out ${
+          effectiveStep >= 2 
             ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto' 
             : 'opacity-0 scale-95 translate-y-8 pointer-events-none'
         }`}
       >
+        {/* COLONNA SINISTRA: 7 Parole Suggerimento fissate all'estremo sinistro dello schermo (Step 3, ordine casuale) */}
+        {leftSuggestions.length > 0 && (
+          <div
+            className={`absolute left-3 xl:left-5 2xl:left-7 bottom-6 xl:bottom-10 2xl:bottom-16 z-20 flex flex-col gap-2.5 w-40 xl:w-48 2xl:w-60 transition-all duration-700 ease-out ${
+              showSuggestionsColumns
+                ? 'opacity-100 translate-x-0 pointer-events-auto'
+                : 'opacity-0 -translate-x-10 pointer-events-none'
+            }`}
+            aria-hidden={!showSuggestionsColumns}
+          >
+            <div className="text-center text-[10px] font-serif font-black uppercase tracking-[0.22em] text-amber-400/80 mb-0.5">
+              ✦ Indizi ✦
+            </div>
+            {leftSuggestions.map((sugg, idx) => {
+              const isChosen =
+                Boolean(chosenSuggestion) &&
+                chosenSuggestion.trim().toUpperCase() === sugg;
+              return (
+                <div
+                  key={`left-sugg-${idx}-${sugg}`}
+                  style={{ transitionDelay: showSuggestionsColumns ? `${idx * 65}ms` : '0ms' }}
+                  className={`px-3 py-2.5 rounded-xl border-2 text-center font-serif font-black text-sm lg:text-base tracking-wider uppercase backdrop-blur-md transition-all duration-500 truncate ${
+                    showSuggestionsColumns ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
+                  } ${
+                    isChosen
+                      ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-stone-950 border-white shadow-[0_0_28px_rgba(251,191,36,0.9)] scale-105'
+                      : 'bg-gradient-to-b from-[#2b2014]/90 to-[#140e08]/95 border-amber-500/45 text-amber-100 shadow-[0_6px_16px_rgba(0,0,0,0.6)]'
+                  }`}
+                >
+                  {sugg}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* COLONNA DESTRA: 7 Parole Suggerimento fissate all'estremo destro dello schermo (Step 3, ordine casuale) */}
+        {rightSuggestions.length > 0 && (
+          <div
+            className={`absolute right-3 xl:right-5 2xl:right-7 bottom-6 xl:bottom-10 2xl:bottom-16 z-20 flex flex-col gap-2.5 w-40 xl:w-48 2xl:w-60 transition-all duration-700 ease-out ${
+              showSuggestionsColumns
+                ? 'opacity-100 translate-x-0 pointer-events-auto'
+                : 'opacity-0 translate-x-10 pointer-events-none'
+            }`}
+            aria-hidden={!showSuggestionsColumns}
+          >
+            <div className="text-center text-[10px] font-serif font-black uppercase tracking-[0.22em] text-amber-400/80 mb-0.5">
+              ✦ Indizi ✦
+            </div>
+            {rightSuggestions.map((sugg, idx) => {
+              const isChosen =
+                Boolean(chosenSuggestion) &&
+                chosenSuggestion.trim().toUpperCase() === sugg;
+              return (
+                <div
+                  key={`right-sugg-${idx}-${sugg}`}
+                  style={{ transitionDelay: showSuggestionsColumns ? `${(idx + 7) * 55}ms` : '0ms' }}
+                  className={`px-3 py-2.5 rounded-xl border-2 text-center font-serif font-black text-sm lg:text-base tracking-wider uppercase backdrop-blur-md transition-all duration-500 truncate ${
+                    showSuggestionsColumns ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
+                  } ${
+                    isChosen
+                      ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-stone-950 border-white shadow-[0_0_28px_rgba(251,191,36,0.9)] scale-105'
+                      : 'bg-gradient-to-b from-[#2b2014]/90 to-[#140e08]/95 border-amber-500/45 text-amber-100 shadow-[0_6px_16px_rgba(0,0,0,0.6)]'
+                  }`}
+                >
+                  {sugg}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         <div className="relative z-10 w-full max-w-7xl flex flex-col items-center">
           
           {/* HEADER DEL TEMPIO */}
@@ -1129,10 +1218,10 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
           </div>
 
           {/* AREA PRINCIPALE: GRIGLIA MATTONELLE + ALTARE SUGGERIMENTO */}
-          <div className="flex gap-8 lg:gap-12 items-center justify-center">
+          <div className="flex gap-4 xl:gap-6 2xl:gap-10 items-center justify-center shrink-0">
             
             {/* GRIGLIA DEL PAVIMENTO DEL TEMPIO (3x4 MATTONELLE IN PIETRA) */}
-            <div className="bg-gradient-to-b from-[#241c14]/90 via-[#19130d]/95 to-[#0e0b07]/95 p-6 rounded-3xl border-4 border-amber-600/50 shadow-[0_20px_50px_rgba(0,0,0,0.8),inset_0_0_40px_rgba(245,158,11,0.15)] backdrop-blur-md relative">
+            <div className="bg-gradient-to-b from-[#241c14]/90 via-[#19130d]/95 to-[#0e0b07]/95 p-4 2xl:p-6 rounded-3xl border-4 border-amber-600/50 shadow-[0_20px_50px_rgba(0,0,0,0.8),inset_0_0_40px_rgba(245,158,11,0.15)] backdrop-blur-md relative">
               
               {/* Angolari in pietra scolpita per la griglia */}
               <div className="absolute top-2 left-2 text-xs text-amber-500/40 select-none">𓃭</div>
@@ -1140,7 +1229,7 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
               <div className="absolute bottom-2 left-2 text-xs text-amber-500/40 select-none">𓆣</div>
               <div className="absolute bottom-2 right-2 text-xs text-amber-500/40 select-none">𓆣</div>
 
-              <div className="grid grid-cols-3 gap-3.5 sm:gap-4">
+              <div className="grid grid-cols-3 gap-2.5 xl:gap-3 2xl:gap-4">
                 {grid.map((item, i) => {
                   const isGuessedOrReveal = item.guessed || revealAll;
                   const isBeingRevealed = activeReveal?.index === i;
@@ -1169,7 +1258,7 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
                       key={i}
                       onClick={() => handleWordClick(i)}
                       className={`
-                        relative w-44 h-24 sm:w-48 sm:h-28 flex flex-col items-center justify-center text-center p-3 rounded-2xl font-serif font-black transition-all duration-500 select-none overflow-hidden
+                        relative w-36 h-20 xl:w-40 xl:h-24 2xl:w-48 2xl:h-28 flex flex-col items-center justify-center text-center p-2 2xl:p-3 rounded-2xl font-serif font-black transition-all duration-500 select-none overflow-hidden
                         ${tileClasses}
                         ${isBeingRevealed ? 'ring-4 ring-amber-400 shadow-[0_0_40px_rgba(245,158,11,0.8)] animate-pulse scale-105' : ''}
                       `}
@@ -1211,7 +1300,7 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
 
             {/* ALTARE DEL MEDAGLIONE SOLARE (SUGGERIMENTO DEI PRESCELTI) */}
             <div className="flex flex-col items-center">
-              <div className="relative w-64 h-64 rounded-full bg-gradient-to-br from-[#3b2d1c] via-[#241a10] to-[#100b07] border-4 border-amber-500/70 shadow-[0_0_50px_rgba(245,158,11,0.35),inset_0_0_30px_rgba(0,0,0,0.8)] flex flex-col items-center justify-center p-6 text-center overflow-hidden">
+              <div className="relative w-44 h-44 xl:w-48 xl:h-48 2xl:w-64 2xl:h-64 rounded-full bg-gradient-to-br from-[#3b2d1c] via-[#241a10] to-[#100b07] border-4 border-amber-500/70 shadow-[0_0_50px_rgba(245,158,11,0.35),inset_0_0_30px_rgba(0,0,0,0.8)] flex flex-col items-center justify-center p-4 2xl:p-6 text-center overflow-hidden">
                 
                 {/* Cerchi concentrici scolpiti tipo medaglione Indiana Jones */}
                 <div className="absolute inset-3 rounded-full border border-amber-500/30 pointer-events-none" />

@@ -16,6 +16,7 @@ import {
 } from './lib/passwordUtils';
 import { TempleWordSuspenseOverlay, type ActiveRevealData } from './components/TempleWordSuspenseOverlay';
 import { templeSoundFX } from './lib/templeSoundFX';
+import { useTimerTicking } from './lib/timerSoundFX';
 
 type RankType = 1 | 2 | 3;
 type BussolottiStatus = 'pending' | 'active' | 'done';
@@ -380,7 +381,16 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
     if (!interactive) return false;
     const mode = new URLSearchParams(window.location.search).get('mode');
     const isSandbox = new URLSearchParams(window.location.search).get('sandbox') === 'true';
-    if (mode === 'games' || mode === 'scores') return false;
+    if (
+      mode === 'games' ||
+      mode === 'scores' ||
+      mode === 'ipad' ||
+      mode === 'broadcast' ||
+      mode === 'broadcast-hud' ||
+      mode === 'obs-remote'
+    ) {
+      return false;
+    }
     return isPresenter || mode === 'presenter' || isSandbox || !mode;
   }, [interactive, isPresenter]);
 
@@ -434,6 +444,8 @@ const PasswordBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPr
     !showSuggestionTimer &&
     presceltoTimerEndAt > 0 &&
     presceltoTimerDisplay > 0;
+
+  useTimerTicking(showSuggestionTimer || showPresceltoTimer, shouldPlayAudio);
 
   const sfondoSpiegazione = (gameDataRaw as any)?.sfondoSpiegazione ||
     (() => {

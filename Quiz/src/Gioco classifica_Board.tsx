@@ -7,6 +7,7 @@ import { ClassificaStaircaseSuspenseOverlay, type Box2SuspenseData } from './com
 import { CountdownTimer } from './Gioco classifica musicale_Board';
 import { CrystalRankingBox, CrystalNumberMarker } from './components/CrystalRankingBlocks';
 import { box2SuspenseSoundFX } from './lib/box2SuspenseSoundFX';
+import { playTimerGongSound, useTimerTicking } from './lib/timerSoundFX';
 import AutoFitText from './components/AutoFitText';
 
 const ClassificaBoard = ({ 
@@ -181,29 +182,17 @@ const ClassificaBoard = ({
     return "bg-[#d4d400]"; // clue 10
   };
 
-  // Suono gong / avviso scadenza del timer tramite Web Audio API (solo su relatore)
+  // Suono gong reale alla scadenza del timer (solo su finestra relatore/sandbox)
   const playTimerGong = useCallback(() => {
     if (!shouldPlayAudio) return;
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
-      [220, 277, 330, 440].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + i * 0.015);
-        gain.gain.setValueAtTime(0.12 / (i + 1), now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + i * 0.015);
-        osc.stop(now + 1.7);
-      });
-      setTimeout(() => ctx.close().catch(() => {}), 1900);
-    } catch (e) {}
+    playTimerGongSound();
   }, [shouldPlayAudio]);
+
+  // Ticchettio meccanico mentre il cronometro è in corso
+  useTimerTicking(
+    timerEndAt > 0 && timerDisplay > 0 && !isGameComplete && effectiveStep >= 1,
+    shouldPlayAudio
+  );
 
   // Aggiorna il display del cronometro locale in tempo reale
   useEffect(() => {

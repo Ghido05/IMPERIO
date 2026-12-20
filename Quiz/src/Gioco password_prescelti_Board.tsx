@@ -16,6 +16,7 @@ import {
 } from './lib/passwordUtils';
 import type { ActiveRevealData } from './components/TempleWordSuspenseOverlay';
 import { templeSoundFX } from './lib/templeSoundFX';
+import { useTimerTicking } from './lib/timerSoundFX';
 import { playTeamBookingSound } from './lib/teamBookingSound';
 
 const getStoredActiveReveal = (): ActiveRevealData | null => {
@@ -249,6 +250,25 @@ const PasswordPresceltiBoard: React.FC<{ interactive?: boolean; ipadMode?: boole
     }
     prevPresceltoDisplayRef.current = presceltoTimerDisplay;
   }, [ipadMode, presceltoTimerDisplay, presceltoTimerEndAt, shouldPlayAudio]);
+
+  // Ticchettio meccanico durante entrambi i timer del Gioco 3 (scelta indizio prescelto + risposta squadra)
+  const isPresceltoTimerRunning =
+    presentationStep >= 2 &&
+    activeBussolottiRank === null &&
+    !isMancheOver &&
+    !chosenSuggestion &&
+    presceltoTimerEndAt > 0 &&
+    presceltoTimerDisplay > 0;
+  const isSuggestionTimerRunning =
+    presentationStep >= 2 &&
+    activeBussolottiRank === null &&
+    !isMancheOver &&
+    suggestionTimerEndAt > 0 &&
+    timerDisplay > 0;
+  useTimerTicking(
+    isPresceltoTimerRunning || isSuggestionTimerRunning,
+    !ipadMode && shouldPlayAudio
+  );
 
   // Avvio automatico (ingresso in Step 2) e arresto del timer 10s prescelto
   const prevPresceltoStepRef = useRef<{ step: number; manche: number }>({

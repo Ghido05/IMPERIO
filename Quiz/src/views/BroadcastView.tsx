@@ -61,6 +61,7 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
   });
   const [activeSlide, setActiveSlide] = useState<Slide | null>(null);
   const [nadiaSetup, setNadiaSetup] = useState<any>(null);
+  const [maxSetup, setMaxSetup] = useState<any>(null);
   const [isConnected, setIsConnected] = useState<boolean>(() => (window as any).electron !== undefined);
   const [scale, setScale] = useState<number>(1);
   const [feedEvents, setFeedEvents] = useState<BroadcastFeedEvent[]>([]);
@@ -184,7 +185,7 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
     if (electron) {
       setIsConnected(true);
       const unsubscribe = electron.onStateUpdate(
-        (state: { activeSlide?: Slide | null; setupStateUpdate?: any; nadiaSetup?: any }) => {
+        (state: { activeSlide?: Slide | null; setupStateUpdate?: any; nadiaSetup?: any; maxSetup?: any }) => {
           if (state.activeSlide !== undefined) {
             setActiveSlide(state.activeSlide);
           }
@@ -195,6 +196,11 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
             setNadiaSetup(state.nadiaSetup);
           } else if (state.setupStateUpdate?.nadia) {
             setNadiaSetup(state.setupStateUpdate.nadia);
+          }
+          if (state.maxSetup !== undefined) {
+            setMaxSetup(state.maxSetup);
+          } else if (state.setupStateUpdate?.max) {
+            setMaxSetup(state.setupStateUpdate.max);
           }
         }
       );
@@ -253,6 +259,9 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
       if (payload.setupConfig) setSetup(payload.setupConfig);
       if (payload.setupStateUpdate) setSetup(payload.setupStateUpdate);
       if (payload.nadiaSetup) setNadiaSetup(payload.nadiaSetup);
+      if (payload.maxSetup) setMaxSetup(payload.maxSetup);
+      else if (payload.setupConfig?.max) setMaxSetup(payload.setupConfig.max);
+      else if (payload.setupStateUpdate?.max) setMaxSetup(payload.setupStateUpdate.max);
 
       if (payload.localStorage && typeof payload.localStorage === 'object') {
         Object.entries(payload.localStorage).forEach(([k, v]) => {
@@ -716,6 +725,7 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
                   >
                     <SlideCanvas
                       nadiaSetup={nadiaSetup}
+                      maxSetup={maxSetup}
                       teamNames={teamNames}
                       slide={
                         activeSlide.type === 'password_prescelti'

@@ -171,6 +171,12 @@
       }
     ]
   },
+  "max": {
+    "targetBox": 2,
+    "targetQuestion": 3,
+    "sfondo": "",
+    "audio": ""
+  },
   "box0": {
     "scenetta": {
       "sfondo": "/Icone/sfondi/0_1_scenetta_sala_chirurgica.jpg",

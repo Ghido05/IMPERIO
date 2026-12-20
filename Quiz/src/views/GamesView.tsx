@@ -16,6 +16,7 @@ const BUZZER_SLIDE_TYPES = new Set<SlideType>([
 export default function GamesView() {
   const [activeSlide, setActiveSlide] = useState<Slide | null>(null);
   const [nadiaSetup, setNadiaSetup] = useState<any>(null);
+  const [maxSetup, setMaxSetup] = useState<any>(null);
   const [broadcastTeamNames, setBroadcastTeamNames] = useState<string[] | null>(null);
   const [syncedTeamNames] = useSyncedState<string[] | null>('playstate_team_names', null);
   const isBuzzerActive = useBuzzerActive();
@@ -33,7 +34,7 @@ export default function GamesView() {
   useEffect(() => {
     const isElectron = (window as any).electron !== undefined;
     if (isElectron) {
-      const unsubscribe = (window as any).electron.onStateUpdate((state: { activeSlide?: Slide | null, setupStateUpdate?: any, nadiaSetup?: any, teamNames?: string[] }) => {
+      const unsubscribe = (window as any).electron.onStateUpdate((state: { activeSlide?: Slide | null, setupStateUpdate?: any, nadiaSetup?: any, maxSetup?: any, teamNames?: string[] }) => {
         if (state.activeSlide !== undefined) {
           setActiveSlide(state.activeSlide);
         }
@@ -41,6 +42,11 @@ export default function GamesView() {
           setNadiaSetup(state.nadiaSetup);
         } else if (state.setupStateUpdate?.nadia) {
           setNadiaSetup(state.setupStateUpdate.nadia);
+        }
+        if (state.maxSetup !== undefined) {
+          setMaxSetup(state.maxSetup);
+        } else if (state.setupStateUpdate?.max) {
+          setMaxSetup(state.setupStateUpdate.max);
         }
         if (Array.isArray(state.teamNames) && state.teamNames.length === 3) {
           setBroadcastTeamNames(state.teamNames);
@@ -67,6 +73,7 @@ export default function GamesView() {
         {activeSlide ? (
           <SlideCanvas
             nadiaSetup={nadiaSetup}
+            maxSetup={maxSetup}
             teamNames={effectiveTeamNames}
             slide={
               activeSlide.type === 'password_prescelti'

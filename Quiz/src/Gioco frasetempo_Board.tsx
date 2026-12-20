@@ -5,6 +5,7 @@ import { assetUrl, sanitizeSetupStateWithKnownAssets } from './lib/assetUrl';
 import { getPhraseLetter, isPhraseLetterToken, normalizeFraseTempoItem, parsePhraseTokens } from './lib/fraseTempoUtils';
 import { useScores } from './context/ScoreContext';
 import { box2SuspenseSoundFX } from './lib/box2SuspenseSoundFX';
+import { playTimerGongSound, useTimerTicking } from './lib/timerSoundFX';
 
 const getBonusSlotIndex = (slideBonus: string): number => {
   if (!slideBonus) return 0;
@@ -175,10 +176,15 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
   }, [playTone]);
 
   const playGongSound = useCallback(() => {
-    [220, 277, 330, 440].forEach((frequency, i) => {
-      setTimeout(() => playTone(frequency, 2.2, 'sine', 0.16 / (i + 1)), i * 12);
-    });
-  }, [playTone]);
+    if (!isPresenter || !interactive) return;
+    playTimerGongSound();
+  }, [isPresenter, interactive]);
+
+  // Ticchettio meccanico mentre scorre il timer (sia 7s per lettera sia 10s risposta finale)
+  useTimerTicking(
+    auctionLocked && winningTeamIndex !== null && step === 7 && !revealed && guessTimerEndAt > 0 && timerDisplay > 0,
+    isPresenter && interactive
+  );
 
   // Trigger gavel strike animation when letter counter changes after lock
   useEffect(() => {

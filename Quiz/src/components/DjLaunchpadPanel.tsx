@@ -17,6 +17,9 @@ import {
 } from '../lib/launchpadSync';
 
 const STOCK_AUDIO_FILES = [
+  { name: '💣 Esplosione Bomba (SFX)', path: '/Audio/Effetti sonori/esplosione_bomba.mp3' },
+  { name: '🔔 Gong Timer (SFX)', path: '/Audio/Effetti sonori/gong_timer.mp3' },
+  { name: '⏱️ Ticchettio Orologio (SFX)', path: '/Audio/Effetti sonori/ticchettio_timer.mp3' },
   { name: 'Nadia Sigla Lunga', path: '/Audio/stacchetto/0_MilleeunaNadia_versionelunga.mp3' },
   { name: 'Mi Mi Mi (Serebro)', path: '/Audio/stacchetto/Serebro - Mi Mi Mi (official video)_[cut_16sec].mp3' },
   { name: 'Samba du Brasil', path: '/Audio/stacchetto/2_2_SambaduBrasil.mp3' },

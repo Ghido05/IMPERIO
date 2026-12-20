@@ -506,6 +506,7 @@ let latestActiveSlideId = '';
 let latestActiveSlide = null;
 let latestSetupConfig = null;
 let latestNadiaSetup = null;
+let latestMaxSetup = null;
 const latestLocalStorage = {};
 let latestLaunchpadState = { playingPadIds: [], masterVolume: 0.9 };
 let latestLaunchpadPads = null;
@@ -637,6 +638,7 @@ function startLocalServer() {
       activeSlide: latestActiveSlide,
       setupConfig: latestSetupConfig,
       nadiaSetup: latestNadiaSetup || latestSetupConfig?.nadia || null,
+      maxSetup: latestMaxSetup || latestSetupConfig?.max || null,
       localStorage: latestLocalStorage,
     });
   });
@@ -783,6 +785,7 @@ function startLocalServer() {
         activeSlide: latestActiveSlide,
         setupConfig: latestSetupConfig,
         nadiaSetup: latestNadiaSetup || latestSetupConfig?.nadia || null,
+        maxSetup: latestMaxSetup || latestSetupConfig?.max || null,
         localStorage: latestLocalStorage,
         launchpadState: latestLaunchpadState,
         launchpadPads: latestLaunchpadPads,
@@ -805,6 +808,7 @@ function startLocalServer() {
               activeSlide: latestActiveSlide,
               setupConfig: latestSetupConfig,
               nadiaSetup: latestNadiaSetup || latestSetupConfig?.nadia || null,
+              maxSetup: latestMaxSetup || latestSetupConfig?.max || null,
               localStorage: latestLocalStorage,
               launchpadState: latestLaunchpadState,
               launchpadPads: latestLaunchpadPads,
@@ -920,6 +924,11 @@ ipcMain.on('broadcast-state', (event, state) => {
   } else if (state.setupStateUpdate?.nadia) {
     latestNadiaSetup = state.setupStateUpdate.nadia;
   }
+  if (state.maxSetup !== undefined) {
+    latestMaxSetup = state.maxSetup;
+  } else if (state.setupStateUpdate?.max) {
+    latestMaxSetup = state.setupStateUpdate.max;
+  }
   if (state.localStorageUpdate) {
     const { key, value } = state.localStorageUpdate;
     latestLocalStorage[key] = value;
@@ -953,6 +962,7 @@ ipcMain.on('broadcast-state', (event, state) => {
       activeSlide: latestActiveSlide,
       setupStateUpdate: state.setupStateUpdate,
       nadiaSetup: state.nadiaSetup || state.setupStateUpdate?.nadia,
+      maxSetup: state.maxSetup || state.setupStateUpdate?.max,
     }
   });
 
@@ -1118,6 +1128,7 @@ ipcMain.handle('open-broadcast-preview', async (_event, options = {}) => {
       activeSlide: latestActiveSlide,
       setupStateUpdate: latestSetupConfig,
       nadiaSetup: latestNadiaSetup || latestSetupConfig?.nadia || null,
+      maxSetup: latestMaxSetup || latestSetupConfig?.max || null,
     });
   });
 

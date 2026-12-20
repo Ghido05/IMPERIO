@@ -14,6 +14,7 @@ import {
   getDefaultSetupState,
   createDefaultGioco1Question,
   createDefaultGioco2Question,
+  createDefaultMaxSetup,
 } from './QuizSetupView';
 import type { QuizSetupState } from './QuizSetupView';
 import { loadSetupStateDb } from '../lib/quizDb';
@@ -53,6 +54,10 @@ function clearNadiaStorageNow() {
   syncLocalStorageKeyNow('playstate_nadia_assigned_team', null);
   syncLocalStorageKeyNow('playstate_nadia_excluded_teams', []);
   syncLocalStorageKeyNow('playstate_nadia_eliminated_options', []);
+}
+
+function clearMaxStorageNow() {
+  syncLocalStorageKeyNow('playstate_max_active', false);
 }
 
 function blurFocusedButton() {
@@ -901,15 +906,17 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
         activeSlideId: activeSlide.id,
         activeSlide,
         nadiaSetup: setupState.nadia,
+        maxSetup: setupState.max || createDefaultMaxSetup(),
         teamNames: currentTeamNames,
       });
     }
-  }, [activeSlide, activeBox, activeQuestion, setupState.punteggi?.nomiSquadre, setupState.nadia]);
+  }, [activeSlide, activeBox, activeQuestion, setupState.punteggi?.nomiSquadre, setupState.nadia, setupState.max]);
 
 
 
-  // Stati per Mille e una Nadia
+  // Stati per Mille e una Nadia e Max
   const [nadiaActive] = useSyncedState<boolean>('playstate_nadia_active', false);
+  const [maxActive] = useSyncedState<boolean>('playstate_max_active', false);
   const [nadiaQuestionId] = useSyncedState<string>('playstate_nadia_question_id', '');
   const [nadiaStep, setNadiaStep] = useSyncedState<number>('playstate_nadia_step', 0);
   const [nadiaSolutionShown, setNadiaSolutionShown] = useSyncedState<boolean>('playstate_nadia_solution_shown', false);
@@ -965,16 +972,24 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
   const [nadiaIdbTick, setNadiaIdbTick] = useState(0);
   const [nadiaAudioPlaying, setNadiaAudioPlaying] = useState(false);
 
+  const maxAudioRef = useRef<HTMLAudioElement | null>(null);
+  const maxAudioTokenRef = useRef<number>(0);
+  const [maxAudioPlaying, setMaxAudioPlaying] = useState(false);
+
   // Transizione cinematica Box 1: da Spiegazione a Domanda 1
   const [, setIsBox1Transitioning] = useSyncedState<boolean>('playstate_box1_transition', false);
 
   const teamNames = setupState.punteggi?.nomiSquadre || ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
 
-  // Trova se per lo slot corrente (Box + Domanda/Frase) c'è una domanda di Nadia assegnata
+  // Trova se per lo slot corrente (Box + Domanda/Frase) c'è una domanda di Nadia assegnata o il tasto Max
   const currentSlotQuestionNum = activeQuestion;
   const nadiaQuestionForCurrentSlot = (setupState.nadia?.domande || []).find(
     (d) => d.targetBox === activeBox && d.targetQuestion === currentSlotQuestionNum
   );
+  const effectiveMaxSetup = setupState.max || createDefaultMaxSetup();
+  const isMaxForCurrentSlot =
+    Number(effectiveMaxSetup.targetBox) === activeBox &&
+    Number(effectiveMaxSetup.targetQuestion) === currentSlotQuestionNum;
 
   const triggerNadiaError = () => {
     box2SuspenseSoundFX.resume();
@@ -1175,12 +1190,117 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     }
   }, [setupState.nadia?.canzoneStacchetto, playNadiaVictoryAudio]);
 
+  const stopMaxAudio = useCallback(() => {
+    maxAudioTokenRef.current += 1;
+    const current = maxAudioRef.current;
+    maxAudioRef.current = null;
+    if (current) {
+      current.onplay = null;
+      current.onpause = null;
+      current.onended = null;
+      current.onerror = null;
+      try {
+        current.pause();
+        current.currentTime = 0;
+      } catch {}
+    }
+    setMaxAudioPlaying(false);
+  }, []);
+
+  const toggleMaxAudio = useCallback(() => {
+    const rawUrl = effectiveMaxSetup.audio;
+    if (!rawUrl || !rawUrl.trim()) return;
+
+    if (maxAudioRef.current && !maxAudioRef.current.paused) {
+      maxAudioRef.current.pause();
+      setMaxAudioPlaying(false);
+      return;
+    }
+
+    // Se l'audio è già caricato ed era in pausa a metà, riprendi da lì
+    if (maxAudioRef.current && maxAudioRef.current.paused && !maxAudioRef.current.ended && maxAudioRef.current.currentTime > 0) {
+      maxAudioRef.current.play().catch((err) => {
+        console.warn('Errore ripresa audio Max:', err);
+        setMaxAudioPlaying(false);
+      });
+      return;
+    }
+
+    stopMaxAudio();
+    const myToken = ++maxAudioTokenRef.current;
+
+    const startWithUrl = (resolvedUrl: string) => {
+      if (!resolvedUrl || maxAudioTokenRef.current !== myToken) return;
+      try {
+        const audio = new Audio(resolvedUrl);
+        audio.preload = 'auto';
+        audio.volume = 1;
+        audio.onplay = () => {
+          if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
+            setMaxAudioPlaying(true);
+          }
+        };
+        audio.onpause = () => {
+          if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
+            setMaxAudioPlaying(false);
+          }
+        };
+        audio.onended = () => {
+          if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
+            try { audio.currentTime = 0; } catch {}
+            setMaxAudioPlaying(false);
+          }
+        };
+        audio.onerror = () => {
+          if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
+            setMaxAudioPlaying(false);
+          }
+        };
+        maxAudioRef.current = audio;
+        audio.play().catch((err) => {
+          console.warn('Errore riproduzione audio Max:', err);
+          if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
+            setMaxAudioPlaying(false);
+          }
+        });
+      } catch (err) {
+        console.warn('Errore creazione audio Max:', err);
+        setMaxAudioPlaying(false);
+      }
+    };
+
+    const resolved = assetUrl(rawUrl);
+    if (resolved) {
+      startWithUrl(resolved);
+    } else if (rawUrl.startsWith('idb://')) {
+      const onIdbReady = () => {
+        if (maxAudioTokenRef.current !== myToken) {
+          window.removeEventListener('idb-file-loaded', onIdbReady);
+          return;
+        }
+        const lateUrl = assetUrl(rawUrl);
+        if (lateUrl) {
+          window.removeEventListener('idb-file-loaded', onIdbReady);
+          startWithUrl(lateUrl);
+        }
+      };
+      window.addEventListener('idb-file-loaded', onIdbReady);
+      setTimeout(() => window.removeEventListener('idb-file-loaded', onIdbReady), 5000);
+    }
+  }, [effectiveMaxSetup.audio, stopMaxAudio]);
+
+  // Se cambia l'audio configurato per Max, ferma eventuale riproduzione precedente
+  useEffect(() => {
+    stopMaxAudio();
+  }, [effectiveMaxSetup.audio, stopMaxAudio]);
+
   // Pulizia audio all'unmount della vista
   useEffect(() => {
     return () => {
       stopNadiaAudio();
+      stopMaxAudio();
     };
-  }, [stopNadiaAudio]);
+  }, [stopNadiaAudio, stopMaxAudio]);
 
   const handleAssignNadiaPoints = useCallback((teamNum: number) => {
     if (nadiaAssignedTeam !== null) return;
@@ -1243,6 +1363,10 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
   const handleTriggerNadia = () => {
     if (!nadiaQuestionForCurrentSlot) return;
     blurFocusedButton();
+    if (maxActive || localStorage.getItem('playstate_max_active') === 'true') {
+      stopMaxAudio();
+      clearMaxStorageNow();
+    }
     const qId = nadiaQuestionForCurrentSlot.id;
     const orderKey = `playstate_nadia_order_${qId}`;
 
@@ -1303,13 +1427,40 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     sendSerialReset();
   }, [stopNadiaAudio]);
 
-  // Scorciatoie da tastiera per Nadia
+  const handleCloseMax = useCallback(() => {
+    blurFocusedButton();
+    stopMaxAudio();
+    clearMaxStorageNow();
+  }, [stopMaxAudio]);
+
+  const handleTriggerMax = () => {
+    blurFocusedButton();
+    if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
+      handleCloseNadia();
+    }
+    stopMaxAudio();
+    syncLocalStorageKeyNow('playstate_max_active', true);
+  };
+
+  // Scorciatoie da tastiera per Nadia e Max
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         document.activeElement?.tagName === 'INPUT' ||
         document.activeElement?.tagName === 'TEXTAREA'
       ) {
+        return;
+      }
+      if (maxActive && !nadiaActive) {
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          handleCloseMax();
+        } else if (e.key === 'm' || e.key === 'M') {
+          e.preventDefault();
+          toggleMaxAudio();
+        }
         return;
       }
       if (nadiaActive) {
@@ -1377,19 +1528,23 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [nadiaActive, nadiaStep, setNadiaStep, nadiaBookedTeam, nadiaAssignedTeam, nadiaSolutionShown, setNadiaSolutionShown, handleCloseNadia, toggleNadiaJingle, toggleNadiaVictoryAudio, handleAssignNadiaPoints, setupState.nadia?.canzoneStacchetto]);
+  }, [nadiaActive, maxActive, handleCloseMax, toggleMaxAudio, nadiaStep, setNadiaStep, nadiaBookedTeam, nadiaAssignedTeam, nadiaSolutionShown, setNadiaSolutionShown, handleCloseNadia, toggleNadiaJingle, toggleNadiaVictoryAudio, handleAssignNadiaPoints, setupState.nadia?.canzoneStacchetto]);
 
-  // Quando si cambia domanda o box, ferma SEMPRE qualsiasi audio di Nadia e chiudi Nadia se ancora aperta
+  // Quando si cambia domanda o box, ferma SEMPRE qualsiasi audio di Nadia/Max e chiudi gli overlay se ancora aperti
   const prevSlotRef = useRef({ box: activeBox, q: activeQuestion });
   useEffect(() => {
     if (prevSlotRef.current.box !== activeBox || prevSlotRef.current.q !== activeQuestion) {
       prevSlotRef.current = { box: activeBox, q: activeQuestion };
       stopNadiaAudio();
+      stopMaxAudio();
       if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
         handleCloseNadia();
       }
+      if (maxActive || localStorage.getItem('playstate_max_active') === 'true') {
+        handleCloseMax();
+      }
     }
-  }, [activeBox, activeQuestion, stopNadiaAudio, handleCloseNadia, nadiaActive]);
+  }, [activeBox, activeQuestion, stopNadiaAudio, stopMaxAudio, handleCloseNadia, handleCloseMax, nadiaActive, maxActive]);
 
   const box1QuestionKeys = Object.keys(setupState.gioco1?.questions || {}).map(Number);
   const numBox1Questions = Math.max(10, box1QuestionKeys.length > 0 ? Math.max(...box1QuestionKeys) : 10);
@@ -1400,6 +1555,11 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
 
   const handleNext = () => {
     blurFocusedButton();
+    if (maxActive || localStorage.getItem('playstate_max_active') === 'true') {
+      handleCloseMax();
+    } else {
+      stopMaxAudio();
+    }
     if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
       handleCloseNadia();
     } else {
@@ -1448,6 +1608,11 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
 
   const handlePrev = () => {
     blurFocusedButton();
+    if (maxActive || localStorage.getItem('playstate_max_active') === 'true') {
+      handleCloseMax();
+    } else {
+      stopMaxAudio();
+    }
     if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
       handleCloseNadia();
     } else {
@@ -1832,17 +1997,70 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
               onToggleMaximize={() => setMaximizedPanel(maximizedPanel === 'left' ? 'none' : 'left')}
               isMaximized={maximizedPanel === 'left'}
               footer={
-                (nadiaActive || nadiaQuestionForCurrentSlot) ? (
-                  !nadiaActive ? (
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={handleTriggerNadia}
-                        className="px-5 py-2 text-xs font-black rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:via-orange-400 hover:to-rose-400 text-black shadow-lg shadow-amber-500/30 border border-amber-300 transition-all flex items-center gap-2 cursor-pointer transform hover:scale-[1.02] active:scale-[0.98] animate-pulse"
-                      >
-                        <span className="text-sm">✨</span>
-                        <span>Richiama Mille e una Nadia</span>
-                      </button>
+                (nadiaActive || maxActive || nadiaQuestionForCurrentSlot || isMaxForCurrentSlot) ? (
+                  maxActive && !nadiaActive ? (
+                    <div className="bg-[#151b26]/95 border border-cyan-400/40 rounded-2xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3 flex-wrap max-w-2xl w-full">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-black text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
+                          <span>🎬</span> Max
+                        </span>
+                        <span className="text-[11px] text-white/50 hidden sm:inline">
+                          Schermata attiva sullo schermo pubblico
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {effectiveMaxSetup.audio ? (
+                          <button
+                            type="button"
+                            onClick={toggleMaxAudio}
+                            className={`px-3 py-1 text-xs font-black rounded-lg border transition-all flex items-center gap-1.5 cursor-pointer ${
+                              maxAudioPlaying
+                                ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400 animate-pulse'
+                                : 'bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border-cyan-400/50'
+                            }`}
+                            title="Avvia o metti in pausa l'audio di Max (M)"
+                          >
+                            <span>{maxAudioPlaying ? '⏸ Pausa Audio' : '▶ Play Audio'}</span>
+                            <kbd className="text-[9px] bg-black/40 px-1 py-0.5 rounded opacity-70">M</kbd>
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-white/40 italic px-2">
+                            Nessun audio collegato
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleCloseMax}
+                          className="px-2.5 py-1 text-xs font-bold rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40 transition-all flex items-center gap-1 cursor-pointer"
+                          title="Chiudi Max e torna alla domanda (Esc)"
+                        >
+                          <span>✕ Chiudi Max</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : !nadiaActive ? (
+                    <div className="flex items-center gap-3 flex-wrap">
+                      {nadiaQuestionForCurrentSlot && (
+                        <button
+                          type="button"
+                          onClick={handleTriggerNadia}
+                          className="px-5 py-2 text-xs font-black rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:via-orange-400 hover:to-rose-400 text-black shadow-lg shadow-amber-500/30 border border-amber-300 transition-all flex items-center gap-2 cursor-pointer transform hover:scale-[1.02] active:scale-[0.98] animate-pulse"
+                        >
+                          <span className="text-sm">✨</span>
+                          <span>Richiama Mille e una Nadia</span>
+                        </button>
+                      )}
+                      {isMaxForCurrentSlot && (
+                        <button
+                          type="button"
+                          onClick={handleTriggerMax}
+                          className="px-5 py-2 text-xs font-black rounded-xl bg-gradient-to-r from-cyan-400 via-sky-400 to-indigo-400 hover:from-cyan-300 hover:via-sky-300 hover:to-indigo-300 text-slate-950 shadow-lg shadow-cyan-500/30 border border-cyan-200 transition-all flex items-center gap-2 cursor-pointer transform hover:scale-[1.02] active:scale-[0.98] animate-pulse"
+                          title="Mostra la schermata Max sullo schermo pubblico"
+                        >
+                          <span className="text-sm">🎬</span>
+                          <span>Max</span>
+                        </button>
+                      )}
                       {nadiaAudioPlaying && (
                         <button
                           type="button"
@@ -2024,6 +2242,10 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                 viewportMode="none"
                 nadiaSetup={setupState.nadia}
                 nadiaActiveOverride={nadiaActive}
+                maxSetup={effectiveMaxSetup}
+                maxActiveOverride={maxActive}
+                maxAudioPlaying={maxAudioPlaying}
+                onToggleMaxAudio={toggleMaxAudio}
                 teamNames={teamNames}
                 isPresenter={true}
                 onNadiaOptionClick={handleNadiaOptionClick}

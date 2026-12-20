@@ -1,6 +1,7 @@
 // DJ Sound Engine & Procedural FX Synthesizer for Imperio Launchpad
 // Low latency (<15ms) Web Audio API sound generator + custom audio playback manager.
 import { assetUrl } from './assetUrl';
+import { TIMER_SFX_PATHS } from './timerSoundFX';
 
 export type PadColor = 'cyan' | 'magenta' | 'lime' | 'amber' | 'red' | 'purple' | 'blue' | 'white';
 
@@ -125,7 +126,7 @@ export const SOUND_PRESETS: SoundPresetMeta[] = [
   { id: 'victory', name: 'Fanfara Vittoria', icon: '🏆', category: 'Vittoria', description: 'Stacco trionfale in ottone per momenti epici' },
   { id: 'laser', name: 'Laser Zap', icon: '⚡', category: 'Effetti', description: 'Spaw laser sintetico retro-futuristico' },
   { id: 'suspense', name: 'Drone Tensione', icon: '❓', category: 'Suspense', description: 'Basso cupo e pulsante per creare attesa' },
-  { id: 'boom', name: 'Sub Boom 808', icon: '💣', category: 'DJ FX', description: 'Esplosione sub-bass 808 da impianto potente' },
+  { id: 'boom', name: 'Esplosione Bomba', icon: '💣', category: 'DJ FX', description: 'Esplosione bomba reale (effetto sonoro)' },
 ];
 
 export const DEFAULT_LAUNCHPAD_PADS: DjPadConfig[] = [
@@ -142,7 +143,7 @@ export const DEFAULT_LAUNCHPAD_PADS: DjPadConfig[] = [
   { id: 'pad_9', name: 'Vittoria', icon: '🏆', color: 'amber', hotkey: 'A', soundType: 'preset', presetId: 'victory', mode: 'oneshot', volume: 1.0 },
   { id: 'pad_10', name: 'Laser Zap', icon: '⚡', color: 'cyan', hotkey: 'S', soundType: 'preset', presetId: 'laser', mode: 'oneshot', volume: 1.0 },
   { id: 'pad_11', name: 'Tensione', icon: '❓', color: 'magenta', hotkey: 'D', soundType: 'preset', presetId: 'suspense', mode: 'loop', volume: 1.0 },
-  { id: 'pad_12', name: 'Sub Boom', icon: '💣', color: 'red', hotkey: 'F', soundType: 'preset', presetId: 'boom', mode: 'oneshot', volume: 1.0 },
+  { id: 'pad_12', name: 'Bomba', icon: '💣', color: 'red', hotkey: 'F', soundType: 'preset', presetId: 'boom', mode: 'oneshot', volume: 1.0 },
 ];
 
 export class DjSoundEngine {
@@ -291,9 +292,18 @@ export class DjSoundEngine {
     const padBaseVol = pad.volume ?? 1;
     const padVol = padBaseVol * this.masterVolume;
 
-    // Custom audio file playback
-    if (pad.soundType === 'file' && pad.fileUrl && pad.fileUrl !== REMOTE_AUDIO_PLACEHOLDER) {
-      const resolvedUrl = assetUrl(pad.fileUrl);
+    // Custom audio file playback (o preset 'boom' mappato sull'esplosione bomba reale)
+    const presetAudioUrl =
+      pad.soundType === 'preset' && pad.presetId === 'boom'
+        ? TIMER_SFX_PATHS.explosion
+        : null;
+    const effectiveAudioUrl =
+      pad.soundType === 'file' && pad.fileUrl && pad.fileUrl !== REMOTE_AUDIO_PLACEHOLDER
+        ? pad.fileUrl
+        : presetAudioUrl;
+
+    if (effectiveAudioUrl) {
+      const resolvedUrl = assetUrl(effectiveAudioUrl);
       if (resolvedUrl) {
         try {
           const audio = new Audio(resolvedUrl);
@@ -323,6 +333,21 @@ export class DjSoundEngine {
           audio.play().catch(err => {
             console.warn("[DjSoundEngine] Errore play audio:", err);
             cleanupAudio();
+            if (presetAudioUrl) {
+              const ctxFallback = this.getAudioContext();
+              if (ctxFallback) {
+                this.markPlaying(pad.id, true);
+                const voiceFallback = this.synthesizePreset('boom', padVol, pad.mode === 'loop', () => {
+                  this.activeVoices.delete(pad.id);
+                  this.markPlaying(pad.id, false);
+                });
+                if (voiceFallback) {
+                  this.activeVoices.set(pad.id, voiceFallback);
+                } else {
+                  this.markPlaying(pad.id, false);
+                }
+              }
+            }
           });
           return;
         } catch (err) {

@@ -49,6 +49,10 @@ export const KNOWN_PUBLIC_ASSETS: Record<string, string> = {
   '3_2_intro_FRAGOLE PANNA CHAMPAGNE (SONG DOLCI).mp3': '/Audio/strumenti/3_2_intro_FRAGOLE PANNA CHAMPAGNE (SONG DOLCI).mp3',
   '3_3MEDLEY PROGRAMMI TELEVISIVI.mp3': '/Audio/strumenti/3_3MEDLEY PROGRAMMI TELEVISIVI.mp3',
   '0_1_scenetta_sala_chirurgica.jpg': '/Icone/sfondi/0_1_scenetta_sala_chirurgica.jpg',
+  // Effetti sonori globali (timer, gong, bomba)
+  'esplosione_bomba.mp3': '/Audio/Effetti sonori/esplosione_bomba.mp3',
+  'gong_timer.mp3': '/Audio/Effetti sonori/gong_timer.mp3',
+  'ticchettio_timer.mp3': '/Audio/Effetti sonori/ticchettio_timer.mp3',
   // Audio Spiegazione Box 0 - 4 (nella cartella Spiegazioni)
   'spiegazione_fasi_audio.mp3': '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3',
   '#4 Spiegazione.mp3': '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3',

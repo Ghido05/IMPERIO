@@ -6,8 +6,9 @@ import SlideRenderer from './SlideRenderer';
 import StageViewport from './StageViewport';
 import { STAGE_H, STAGE_W, type StageMode } from '../hooks/useStageBox';
 import MilleEUnaNadiaBoard from './MilleEUnaNadiaBoard';
+import MaxBoard from './MaxBoard';
 import { useSyncedState } from '../hooks/useSyncedState';
-import type { NadiaSetup, NadiaQuestionItem, QuizSetupState } from '../views/QuizSetupView';
+import type { MaxSetup, NadiaSetup, NadiaQuestionItem, QuizSetupState } from '../views/QuizSetupView';
 import { sendSerialReset } from '../lib/webSerial';
 import { getNadiaQuestionOrder, isValidNadiaOrder, type NadiaAnswerOrder } from '../lib/nadiaUtils';
 
@@ -22,6 +23,10 @@ interface SlideCanvasProps {
   revealAll?: boolean;
   nadiaSetup?: NadiaSetup;
   nadiaActiveOverride?: boolean;
+  maxSetup?: MaxSetup;
+  maxActiveOverride?: boolean;
+  maxAudioPlaying?: boolean;
+  onToggleMaxAudio?: () => void;
   teamNames?: string[];
   isPresenter?: boolean;
   onNadiaOptionClick?: (origIdx: number, isCorrect: boolean) => void;
@@ -37,6 +42,10 @@ export default function SlideCanvas({
   revealAll = false,
   nadiaSetup,
   nadiaActiveOverride,
+  maxSetup,
+  maxActiveOverride,
+  maxAudioPlaying = false,
+  onToggleMaxAudio,
   teamNames,
   isPresenter = false,
   onNadiaOptionClick,
@@ -51,9 +60,11 @@ export default function SlideCanvas({
     }
   });
 
-  // Stati sincronizzati per Mille e una Nadia
+  // Stati sincronizzati per Mille e una Nadia e Max
   const [syncedNadiaActive] = useSyncedState<boolean>('playstate_nadia_active', false);
   const nadiaActive = nadiaActiveOverride !== undefined ? nadiaActiveOverride : syncedNadiaActive;
+  const [syncedMaxActive] = useSyncedState<boolean>('playstate_max_active', false);
+  const maxActive = maxActiveOverride !== undefined ? maxActiveOverride : syncedMaxActive;
   const [nadiaQuestionId] = useSyncedState<string>('playstate_nadia_question_id', '');
   const [nadiaSolutionShown] = useSyncedState<boolean>('playstate_nadia_solution_shown', false);
   const [nadiaBookedTeam, setNadiaBookedTeam] = useSyncedState<number | null>('playstate_nadia_booked_team', null);
@@ -100,6 +111,12 @@ export default function SlideCanvas({
     if (localSetup?.nadia) return localSetup.nadia;
     return null;
   }, [nadiaSetup, localSetup]);
+
+  const effectiveMaxSetup = useMemo<MaxSetup>(() => {
+    if (maxSetup) return maxSetup;
+    if (localSetup?.max) return localSetup.max;
+    return { targetBox: 2, targetQuestion: 3, sfondo: '', audio: '' };
+  }, [maxSetup, localSetup]);
 
   const effectiveNadiaQuestion = useMemo<NadiaQuestionItem | null>(() => {
     if (!effectiveNadiaSetup?.domande || effectiveNadiaSetup.domande.length === 0) {
@@ -178,6 +195,7 @@ export default function SlideCanvas({
   }
 
   const shouldShowNadia = nadiaActive && effectiveNadiaSetup && effectiveNadiaQuestion;
+  const shouldShowMax = maxActive && !shouldShowNadia;
 
   const stageContent = (
     <GameDataProvider key={slide.id} data={data}>
@@ -185,7 +203,16 @@ export default function SlideCanvas({
         className={interactive ? 'relative' : 'relative pointer-events-none'}
         style={{ width: STAGE_W, height: STAGE_H }}
       >
-        <SlideRenderer key={slide.id} type={slide.type} interactive={interactive && !nadiaActive} revealAll={revealAll} isPresenter={isPresenter} />
+        <SlideRenderer key={slide.id} type={slide.type} interactive={interactive && !nadiaActive && !maxActive} revealAll={revealAll} isPresenter={isPresenter} />
+        {shouldShowMax && (
+          <MaxBoard
+            maxSetup={effectiveMaxSetup}
+            isPresenter={isPresenter}
+            interactive={interactive}
+            audioPlaying={maxAudioPlaying}
+            onToggleAudio={onToggleMaxAudio}
+          />
+        )}
         {shouldShowNadia && (
           <MilleEUnaNadiaBoard
             nadiaSetup={effectiveNadiaSetup}

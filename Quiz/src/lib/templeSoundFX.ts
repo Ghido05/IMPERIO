@@ -1,7 +1,7 @@
 // =========================================================================
-// MOTORE EFFETTI SONORI TEMPIO INDINA JONES (Web Audio API nativo a latenza zero)
-// Nessun file esterno richiesto: funziona ovunque in totale affidabilità!
+// MOTORE EFFETTI SONORI TEMPIO INDINA JONES (Web Audio API + SFX reali)
 // =========================================================================
+import { playBombExplosionSound, playTimerGongSound } from './timerSoundFX';
 
 class TempleSoundFXEngine {
   private ctx: AudioContext | null = null;
@@ -13,7 +13,16 @@ class TempleSoundFXEngine {
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     const mode = new URLSearchParams(window.location.search).get('mode');
-    if (mode === 'games' || mode === 'scores' || mode === 'ipad') return null;
+    if (
+      mode === 'games' ||
+      mode === 'scores' ||
+      mode === 'ipad' ||
+      mode === 'broadcast' ||
+      mode === 'broadcast-hud' ||
+      mode === 'obs-remote'
+    ) {
+      return null;
+    }
 
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) return null;
@@ -209,9 +218,13 @@ class TempleSoundFXEngine {
   }
 
   /**
-   * Boato ed esplosione della BOMBA (terremoto + detonazione + allarme profondo)
+   * Boato ed esplosione della BOMBA (effetto sonoro reale tagliato 7-8s, con fallback sintetizzato)
    */
   playBombExplosion() {
+    playBombExplosionSound(1.0, () => this.playFallbackBombExplosion());
+  }
+
+  private playFallbackBombExplosion() {
     const ctx = this.getContext();
     if (!ctx) return;
     const now = Math.max(ctx.currentTime, 0.05);
@@ -426,26 +439,10 @@ class TempleSoundFXEngine {
   }
 
   /**
-   * Gong di fine tempo (10 secondi) dopo la scelta del suggerimento
+   * Gong reale di fine tempo (timer suggerimento e timer scelta indizio prescelto)
    */
   playSuggestionGong() {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = Math.max(ctx.currentTime, 0.05);
-
-    [220, 277, 330, 440].forEach((frequency, i) => {
-      const startAt = now + i * 0.012;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(frequency, startAt);
-      gain.gain.setValueAtTime(0.16 / (i + 1), startAt);
-      gain.gain.exponentialRampToValueAtTime(0.001, startAt + 2.2);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(startAt);
-      osc.stop(startAt + 2.25);
-    });
+    playTimerGongSound(1.0);
   }
 }
 

@@ -223,8 +223,16 @@ export interface NadiaSetup {
   domande: NadiaQuestionItem[]; // Domande configurate
 }
 
+export interface MaxSetup {
+  targetBox: number; // 1..5 (default: 2)
+  targetQuestion: number; // numero domanda o frase nel box (default: 3)
+  sfondo: string; // Immagine di sfondo mostrata a schermo intero
+  audio: string; // Audio avviabile col tasto Play nell'angolo (solo Relatore)
+}
+
 export interface QuizSetupState {
   nadia?: NadiaSetup;
+  max?: MaxSetup;
   box0?: Box0Setup;
   scaletta?: ScalettaConfig;
   gioco1: {
@@ -692,6 +700,27 @@ export function normalizeNadia(raw: any, def: NadiaSetup): NadiaSetup {
   };
 }
 
+export function createDefaultMaxSetup(): MaxSetup {
+  return {
+    targetBox: 2,
+    targetQuestion: 3,
+    sfondo: '',
+    audio: '',
+  };
+}
+
+export function normalizeMax(raw: any, def: MaxSetup): MaxSetup {
+  if (!raw || typeof raw !== 'object') return def;
+  const parsedBox = Number(raw.targetBox);
+  const parsedQuestion = Number(raw.targetQuestion);
+  return {
+    targetBox: Number.isFinite(parsedBox) && parsedBox >= 1 && parsedBox <= 5 ? parsedBox : def.targetBox,
+    targetQuestion: Number.isFinite(parsedQuestion) && parsedQuestion >= 1 ? parsedQuestion : def.targetQuestion,
+    sfondo: typeof raw.sfondo === 'string' ? raw.sfondo : def.sfondo,
+    audio: typeof raw.audio === 'string' ? raw.audio : def.audio,
+  };
+}
+
 export function createDefaultScalettaConfig(): ScalettaConfig {
   return {
     isGenerated: false,
@@ -759,6 +788,7 @@ export function getDefaultSetupState(): QuizSetupState {
 
   return {
     nadia: createDefaultNadiaSetup(),
+    max: createDefaultMaxSetup(),
     box0: createDefaultBox0Setup(),
     scaletta: createDefaultScalettaConfig(),
     gioco1: {
@@ -1214,6 +1244,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
         loadedState = sanitizeSetupStateWithKnownAssets(loadedState);
         setState({
           nadia: normalizeNadia(loadedState.nadia, def.nadia!),
+          max: normalizeMax(loadedState.max, def.max!),
           box0: normalizeBox0(loadedState.box0, def.box0!),
           scaletta: normalizeScalettaConfig(loadedState.scaletta, def.scaletta!),
           gioco1: {
@@ -2177,6 +2208,15 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     setState((prev) => ({
       ...prev,
       nadia: updater(prev.nadia || createDefaultNadiaSetup()),
+    }));
+  };
+
+  // Max getters & setters
+  const maxData = state.max || createDefaultMaxSetup();
+  const updateMax = (updater: (prev: MaxSetup) => MaxSetup) => {
+    setState((prev) => ({
+      ...prev,
+      max: updater(prev.max || createDefaultMaxSetup()),
     }));
   };
 
@@ -3224,6 +3264,226 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   className="w-full bg-[#161224] border border-white/15 rounded-xl p-3 text-xs sm:text-sm font-medium text-white placeholder:text-white/30 focus:outline-none focus:border-amber-400 leading-relaxed shadow-inner"
                 />
               </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ==================== BOX: MAX ==================== */}
+        <div className="bg-[#151a26] rounded-2xl border-2 border-cyan-500/40 p-6 flex flex-col shadow-2xl shadow-cyan-950/30 space-y-5">
+          {/* Box Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-cyan-500/20 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-600 p-[2px] shadow-lg shadow-cyan-500/20 shrink-0">
+                <div className="w-full h-full bg-[#0e1522] rounded-[10px] flex items-center justify-center text-cyan-300 text-lg font-black">
+                  🎬
+                </div>
+              </div>
+              <div>
+                <h3 className="text-xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-200 via-sky-200 to-indigo-100 tracking-wide">
+                  Max
+                </h3>
+                <p className="text-xs text-cyan-200/70">
+                  Schermata dedicata con immagine di sfondo e audio avviabile dal relatore (tasto Play nascosto al pubblico)
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+              <span className="px-3 py-1 text-xs font-extrabold uppercase tracking-wider rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-400/40">
+                Box {maxData.targetBox} • D#{maxData.targetQuestion}
+              </span>
+            </div>
+          </div>
+
+          {/* Selezione Domanda del Quiz associata */}
+          <div className="bg-[#101624] p-4 rounded-xl border border-cyan-500/30 space-y-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label className="text-xs font-bold text-cyan-300 uppercase tracking-wide flex items-center gap-1.5">
+                <span>🎯 In quale domanda del Quiz apparirà il tasto &quot;Max&quot;?</span>
+              </label>
+              <span className="text-[11px] text-white/50">
+                Di base impostato su Box 2 — Domanda 2.3 (modificabile)
+              </span>
+            </div>
+            <select
+              value={`${maxData.targetBox}_${maxData.targetQuestion}`}
+              onChange={(e) => {
+                const [b, q] = e.target.value.split('_').map(Number);
+                updateMax((prev) => ({
+                  ...prev,
+                  targetBox: b,
+                  targetQuestion: q,
+                }));
+              }}
+              className="w-full bg-[#0c111d] border border-cyan-500/40 rounded-lg px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:border-cyan-400"
+            >
+              <optgroup label={`BOX 1 — ${state.gioco1?.titolo || 'Il mio nome è nessuno'} (${activeQ1Keys.length} Domande)`}>
+                {activeQ1Keys.map((n) => (
+                  <option key={`max_1_${n}`} value={`1_${n}`}>
+                    BOX 1 — Domanda #{n}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label={`BOX 2 — ${state.gioco2?.titolo || 'Classifiche'} (${activeQ2Keys.length} Domande)`}>
+                {activeQ2Keys.map((n) => (
+                  <option key={`max_2_${n}`} value={`2_${n}`}>
+                    BOX 2 — Domanda 2.{n}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label={`BOX 3 — ${state.gioco3?.titolo || 'Password Squadre & Prescelti'} (3 Manches)`}>
+                {[1, 2, 3].map((n) => (
+                  <option key={`max_3_${n}`} value={`3_${n}`}>
+                    BOX 3 — Manche #{n}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label={`BOX 4 — ${state.gioco4?.titolo || 'Frase Tempo'} (${Math.max(10, state.gioco4?.frasi?.length || 10)} Frasi)`}>
+                {Array.from({ length: Math.max(10, state.gioco4?.frasi?.length || 10) }, (_, idx) => idx + 1).map((n) => (
+                  <option key={`max_4_${n}`} value={`4_${n}`}>
+                    BOX 4 — Frase #{n}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label={`BOX 5 — ${state.gioco5?.titolo || 'Finale Squadre'}`}>
+                <option value="5_1">BOX 5 — Finale a Squadre</option>
+              </optgroup>
+            </select>
+          </div>
+
+          {/* Griglia Immagine di Sfondo & Audio */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* 1. Immagine di Sfondo Max */}
+            <div className="bg-[#101624] p-4 rounded-xl border border-cyan-500/20 space-y-3 flex flex-col justify-between">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <span>🖼️ Immagine di Sfondo</span>
+                  </label>
+                  <span className="text-[10px] text-white/40">Mostrata a schermo intero</span>
+                </div>
+                <div className="flex items-center gap-2 bg-[#161e30] p-2 rounded-lg border border-white/10">
+                  {maxData.sfondo?.startsWith('data:') || maxData.sfondo?.startsWith('idb://') ? (
+                    <div className="flex-1 flex items-center justify-between bg-black/40 border border-white/10 rounded px-2.5 py-1.5 text-xs text-white">
+                      <span className="text-cyan-300 font-medium truncate max-w-[180px]">
+                        {formatBase64Info(maxData.sfondo)?.name || 'Immagine caricata'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateMax((prev) => ({ ...prev, sfondo: '' }))}
+                        className="text-red-400 hover:text-red-300 font-semibold cursor-pointer text-xs bg-transparent border-0"
+                      >
+                        Rimuovi
+                      </button>
+                    </div>
+                  ) : (
+                    <input
+                      type="text"
+                      placeholder="Percorso immagine (es. /Icone/sfondi/max.jpg)..."
+                      value={maxData.sfondo || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        updateMax((prev) => ({ ...prev, sfondo: val }));
+                      }}
+                      className="flex-1 bg-black/40 border border-white/10 rounded px-3 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-cyan-400"
+                    />
+                  )}
+                  <label className="px-3 py-1.5 text-xs font-semibold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/30 rounded cursor-pointer shrink-0 text-center transition-all">
+                    🖼️ Sfoglia
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleFileUpload(e, (base64) =>
+                          updateMax((prev) => ({ ...prev, sfondo: base64 }))
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+              {maxData.sfondo && (
+                <div className="mt-2 w-full h-24 rounded-lg overflow-hidden border border-white/10 relative">
+                  <img
+                    src={assetUrl(maxData.sfondo)}
+                    alt="Anteprima sfondo Max"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute bottom-1 right-2 text-[10px] text-white/80 bg-black/60 px-2 py-0.5 rounded">
+                    Sfondo Attivo
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 2. Audio Max */}
+            <div className="bg-[#101624] p-4 rounded-xl border border-cyan-500/20 space-y-3 flex flex-col justify-between">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <span>🎵 Audio (Tasto Play)</span>
+                  </label>
+                  <span className="text-[10px] text-white/40">Tasto Play visibile solo al relatore</span>
+                </div>
+                <div className="flex items-center gap-2 bg-[#161e30] p-2 rounded-lg border border-white/10">
+                  {maxData.audio?.startsWith('data:') || maxData.audio?.startsWith('idb://') ? (
+                    <div className="flex-1 flex items-center justify-between bg-black/40 border border-white/10 rounded px-2.5 py-1.5 text-xs text-white">
+                      <span className="text-emerald-300 font-medium truncate max-w-[180px]">
+                        {formatBase64Info(maxData.audio)?.name || 'Audio caricato'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateMax((prev) => ({ ...prev, audio: '' }))}
+                        className="text-red-400 hover:text-red-300 font-semibold cursor-pointer text-xs bg-transparent border-0"
+                      >
+                        Rimuovi
+                      </button>
+                    </div>
+                  ) : (
+                    <input
+                      type="text"
+                      placeholder="Percorso audio (es. /Audio/strumenti/max.mp3)..."
+                      value={maxData.audio || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        updateMax((prev) => ({ ...prev, audio: val }));
+                      }}
+                      className="flex-1 bg-black/40 border border-white/10 rounded px-3 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-cyan-400"
+                    />
+                  )}
+                  <label className="px-3 py-1.5 text-xs font-semibold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/30 rounded cursor-pointer shrink-0 text-center transition-all">
+                    📁 Sfoglia
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleFileUpload(e, (base64) =>
+                          updateMax((prev) => ({ ...prev, audio: base64 }))
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+              {maxData.audio && (
+                <div className="flex items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => toggleNadiaAudio(maxData.audio)}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg border flex items-center gap-1.5 transition-all cursor-pointer ${
+                      nadiaAudioPlaying && currentNadiaAudioSrc === maxData.audio
+                        ? 'bg-red-500/20 border-red-500 text-red-300 animate-pulse'
+                        : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
+                    }`}
+                  >
+                    {nadiaAudioPlaying && currentNadiaAudioSrc === maxData.audio ? '⏹ Interrompi' : '▶ Ascolta Audio'}
+                  </button>
+                  <span className="text-[11px] text-white/50">
+                    {nadiaAudioPlaying && currentNadiaAudioSrc === maxData.audio ? 'In riproduzione...' : 'Pronto'}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>

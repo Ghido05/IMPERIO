@@ -141,7 +141,7 @@
       },
       {
         "id": "nadia_1797781248615_57yq",
-        "domanda": "A seguito dei drastici cambiamenti annunciati nel 2026, quale sarà il vero obiettivo della missione Artemis III della NASA (posticipata al 2027)?",
+        "domanda": "A SEGUITO DEI DRASTICI CAMBIAMENTI ANNUNCIATI NEL 2026, QUALE SARÀ IL VERO OBIETTIVO DELLA MISSIONE ARTEMIS III DELLA NASA (POSTICIPATA AL 2027)?",
         "rispostaCorretta": "TESTARE L'ATTRACCO CON I LANDER LUNARI NELL'ORBITA TERRESTRE",
         "risposta2": "ATTERRARE SUL POLO SUD LUNARE",
         "risposta3": "SORVOLARE MARTE",
@@ -152,7 +152,7 @@
           1,
           0
         ],
-        "notePresentatore": "L'atterraggio sulla Luna, invece, avverrà con Artemis IV nel 2028."
+        "notePresentatore": "L'obiettivo di Artemis III è diventato una missione di test in orbita terrestre bassa per verificare i sistemi prima del vero allunaggio (spostato ad Artemis IV nel 2028). Durante circa due settimane, la capsula Orion si aggancerà ai prototipi dei lander commerciali Blue Moon di Blue Origin e Starship di SpaceX per collaudarne l'attracco, i sistemi di supporto vitale, le nuove tute spaziali e lo scudo termico al rientro."
       },
       {
         "id": "nadia_1796071730690_w60y",
@@ -167,7 +167,7 @@
           2,
           0
         ],
-        "notePresentatore": ""
+        "notePresentatore": "\"Quando l'Accademia Svedese gli assegnò il Nobel per la Fisica del 1921 (consegnato con un anno di ritardo nel novembre-dicembre 1922), Einstein si trovava in viaggio in nave verso l'Estremo Oriente per un lungo ciclo di conferenze in Giappone. Al suo posto, durante la cerimonia del 10 dicembre 1922 a Stoccolma, il premio venne ritirato dall'ambasciatore tedesco Rudolf Nadolny. Einstein tenne poi la sua tradizionale 'Nobel Lecture' solo nel luglio 1923 a Göteborg — e, ironia della sorte, parlò proprio della teoria della relatività anziché dell'effetto fotoelettrico per cui era stato premiato! Inoltre, come aveva promesso nell'accordo di divorzio del 1919, devolvette l'intero importo in denaro del premio alla sua prima moglie, la fisica serba Mileva Marić, per il mantenimento dei loro due figli.\""
       }
     ]
   },
@@ -1211,7 +1211,7 @@
         "indizio": "11 NOVEMBRE 2026, ROUTE 66",
         "bonus": "",
         "punti": 3000,
-        "notePresentatore": "[C=6], [D=2], [G=2], [H=2], [L=4], [M=3], [N=4], [R=3], [S=2], [T=5]\n1001 NADIA \n\"L'11 novembre 2026 celebriamo i 100 anni dalla nascita della Route 66, inaugurata ufficialmente nel 1926. Questa leggendaria autostrada, lunga originariamente quasi 4.000 chilometri, tagliava l'America in diagonale collegando Chicago a Santa Monica, in California, attraversando ben 8 Stati. Anche se nel 1985 è stata ufficialmente cancellata dalle mappe del sistema autostradale americano (sostituita dalle più veloci Interstate), il suo spirito non è mai morto. Oggi, i tratti sopravvissuti formano la 'Historic Route 66'. Festeggiare il suo centenario non significa solo celebrare un pezzo di asfalto, ma omaggiare il simbolo per eccellenza della libertà, dell'avventura e del classico viaggio on the road americano.\""
+        "notePresentatore": "[C=6], [D=2], [G=2], [H=2], [L=4], [M=3], [N=4], [R=3], [S=2], [T=5]\n1001 NADIA \n\"L'11 novembre 2026 abbiamo celebrato i 100 anni dalla nascita della Route 66, inaugurata ufficialmente nel 1926. Questa leggendaria autostrada, lunga originariamente quasi 4.000 chilometri, tagliava l'America in diagonale collegando Chicago a Santa Monica, in California, attraversando ben 8 Stati. Anche se nel 1985 è stata ufficialmente cancellata dalle mappe del sistema autostradale americano (sostituita dalle più veloci Interstate), il suo spirito non è mai morto. Oggi, i tratti sopravvissuti formano la 'Historic Route 66'. Festeggiare il suo centenario non significa solo celebrare un pezzo di asfalto, ma omaggiare il simbolo per eccellenza della libertà, dell'avventura e del classico viaggio on the road americano.\""
       },
       {
         "testo": "CAUSÒ LO SPOSTAMENTO DEI TEMPLI DI ABU SIMBEL",
@@ -1236,18 +1236,18 @@
         "notePresentatore": "[B=2], [C=1], [D=2], [L=3], [M=3], [N=1], [P=2], [S=4], [T=3]\nNegli anni '60 la costruzione dell'imponente Diga di Assuan creò un enorme bacino artificiale che rischiava di sommergere per sempre i templi di Abu Simbel. Per salvarli, l'UNESCO compì un vero miracolo ingegneristico, smontando e ricostruendo l'intero complesso blocco per blocco più in alto!"
       },
       {
-        "testo": "L' ITALIANO LUCA PARMITANO PARTECIPERà ALLA MISSIONE SPAZIALE",
+        "testo": "L' ITALIANO LUCA PARMITANO PARTECIPERÀ ALLA MISSIONE SPAZIALE",
         "sfondo": "/Icone/sfondi/4_3_ArtemisIII.jpg",
         "confermaAudio": "/Audio/strumenti/4_3_italiano.mp3",
         "lettereVisibili": [
-          4,
+          6,
           9,
           14,
           17,
-          20,
+          22,
           24,
-          27,
-          32,
+          30,
+          34,
           36,
           41,
           44,
@@ -1261,14 +1261,17 @@
         "notePresentatore": "[C=2], [L=6], [M=2], [N=3], [P=4], [R=3], [S=3], [T=3], [Z=1]\n1001 NADIA"
       },
       {
-        "testo": "ARCHIMEDE BRUCIò LE NAVI ROMANE CON GLI SPECCHI",
+        "testo": "ARCHIMEDE BRUCIÒ LE NAVI ROMANE CON GLI SPECCHI",
         "sfondo": "/Icone/nessuno_img/4_4_archimede.jpg",
         "confermaAudio": "/Audio/strumenti/4_4_bam bam.mp3",
         "lettereVisibili": [
           4,
           8,
           15,
+          18,
           21,
+          23,
+          26,
           30,
           33,
           38,
@@ -1277,7 +1280,7 @@
         "indizio": "212 A.C., SIRACUSA",
         "bonus": "dado",
         "punti": 2000,
-        "notePresentatore": "[B=1], [C=4], [D=1], [G=1], [H=2], [L=2], [M=2], [N=3], [P=1], [R=3], [S=1], [V=1]"
+        "notePresentatore": "[B=1], [C=4], [D=1], [G=1], [H=2], [L=2], [M=2], [N=3], [P=1], [R=3], [S=1], [V=1]\nDurante l'assedio romano di Siracusa del 212 a.C., la leggenda racconta che il genio matematico Archimede difese la sua città utilizzando dei grandi specchi ustori in bronzo lucido. Posizionati lungo le mura, questi specchi concentravano i raggi solari in un unico punto sulle vele e sugli scafi in legno delle navi nemiche, facendole incendiare a distanza. Anche se oggi gli storici dubitano della reale fattibilità tecnica dell'impresa, l'episodio resta uno dei simboli più celebri dell'ingegno scientifico antico."
       },
       {
         "testo": "L' ARSENAL DI RICCARDO CALAFIORI VINCE LA PREMIER LEAGUE",
@@ -1300,23 +1303,24 @@
         "indizio": "31 MAGGIO 2026, EMIRATES STADIUM, LONDRA",
         "bonus": "switch",
         "punti": 0,
-        "notePresentatore": "[C=4], [D=2], [F=1], [G=1], [L=4], [M=1], [N=2], [P=1], [R=5], [S=1], [V=1]"
+        "notePresentatore": "[C=4], [D=2], [F=1], [G=1], [L=4], [M=1], [N=2], [P=1], [R=5], [S=1], [V=1]\nIl 31 maggio 2026 l'Arsenal ha sollevato la sua 14ª (quattordicesima) Premier League / titolo d'Inghilterra davanti al proprio pubblico dell'Emirates Stadium, spezzando un digiuno durato oltre vent'anni. Grande protagonista della stagione dei Gunners è stato il difensore italiano Riccardo Calafiori, che con personalità e duttilità tattica si è ritagliato un ruolo chiave nella retroguardia di Mikel Arteta. Grazie a questo trionfo, il giocatore romano ha scritto una pagina importante per il calcio italiano, entrando nel ristretto club degli azzurri capaci di conquistare il campionato inglese."
       },
       {
-        "testo": "L' ESPLORATORE SCOZZESE SCOPRì LE CASCATE VITTORIA",
+        "testo": "L' ESPLORATORE SCOZZESE SCOPRÌ LE CASCATE VITTORIA",
         "sfondo": "/Icone/sfondi/4_6_Livingstone.jpg",
         "confermaAudio": "/Audio/strumenti/4_6_nevergoinghome.mp3",
         "lettereVisibili": [
+          2,
           6,
           12,
           16,
           21,
           28,
           31,
-          37,
+          34,
           39,
-          45,
-          47
+          42,
+          48
         ],
         "indizio": "DAVID LIVINGSTONE, AFRICA CENTRALE, 1855",
         "bonus": "switch",
@@ -1371,7 +1375,7 @@
         "indizio": "STOCCOLMA, OTTOBRE 1922",
         "bonus": "arco",
         "punti": 3000,
-        "notePresentatore": "[B=1], [C=2], [D=1], [F=3], [G=1], [L=6], [M=1], [N=3], [P=2], [R=4], [S=3], [T=6], [V=1]\n\"Quando l'Accademia Svedese gli assegnò il Nobel per la Fisica del 1921 (consegnato con un anno di ritardo nel novembre-dicembre 1922), Einstein si trovava in viaggio in nave verso l'Estremo Oriente per un lungo ciclo di conferenze in Giappone. Al suo posto, durante la cerimonia del 10 dicembre 1922 a Stoccolma, il premio venne ritirato dall'ambasciatore tedesco Rudolf Nadolny. Einstein tenne poi la sua tradizionale 'Nobel Lecture' solo nel luglio 1923 a Göteborg — e, ironia della sorte, parlò proprio della teoria della relatività anziché dell'effetto fotoelettrico per cui era stato premiato! Inoltre, come aveva promesso nell'accordo di divorzio del 1919, devolvette l'intero importo in denaro del premio alla sua prima moglie, la fisica serba Mileva Marić, per il mantenimento dei loro due figli.\""
+        "notePresentatore": "[B=1], [C=2], [D=1], [F=3], [G=1], [L=6], [M=1], [N=3], [P=2], [R=4], [S=3], [T=6], [V=1]\n1001 NADIA"
       },
       {
         "testo": "IL TRAPPER PERCEPISCE CHE IL TALENTO L' HA PORTATO LONTANO DAGLI AFFETTI",
@@ -1397,10 +1401,10 @@
         "indizio": "SFERA EBBASTA, 2026",
         "bonus": "scudo",
         "punti": 4000,
-        "notePresentatore": "[C=3], [D=1], [F=2], [G=1], [H=2], [L=6], [N=2], [P=4], [R=4], [S=1], [T=7]"
+        "notePresentatore": "[C=3], [D=1], [F=2], [G=1], [H=2], [L=6], [N=2], [P=4], [R=4], [S=1], [T=7]\nNel corso della sua carriera fulminante, il trapper Sfera Ebbasta ha raggiunto vette discografiche storiche, ma in questa riflessione del 2026 racconta anche il rovescio della medaglia: il successo e il talento, se da un lato gli hanno cambiato la vita, dall'altro lo hanno spesso costretto a stare lontano dagli affetti più cari."
       },
       {
-        "testo": "GIULIO ROMANO AFFRESCò LA SALA DEI GIGANTI",
+        "testo": "GIULIO ROMANO AFFRESCÒ LA SALA DEI GIGANTI",
         "sfondo": "/Icone/nessuno_img/4_10_palazzote.jpg",
         "confermaAudio": "/Audio/strumenti/4_10_cestlavie.mp3",
         "lettereVisibili": [
@@ -1408,16 +1412,19 @@
           5,
           8,
           12,
+          18,
           21,
+          24,
           27,
-          32,
+          29,
+          33,
           36,
-          38
+          41
         ],
         "indizio": "MANTOVA, 1532-1535",
         "bonus": "scudo",
         "punti": 5000,
-        "notePresentatore": "[C=1], [D=1], [F=2], [G=3], [L=3], [M=1], [N=2], [R=2], [S=2], [T=1]"
+        "notePresentatore": "[C=1], [D=1], [F=2], [G=3], [L=3], [M=1], [N=2], [R=2], [S=2], [T=1]\nCommissionata da Federico II Gonzaga tra il 1532 e il 1535 per Palazzo Te a Mantova, la celebre Sala dei Giganti è il capolavoro illusionistico di Giulio Romano: affrescando senza interruzioni pareti e soffitto, l'artista riuscì a far sparire gli spigoli della stanza, avvolgendo letteralmente lo spettatore dentro il crollo del monte Olimpo scatenato da Giove."
       },
       {
         "testo": "ABRAMO SACRIFICA UN ARIETE CON LE CORNA IMPIGLIATE IN UN CESPUGLIO",

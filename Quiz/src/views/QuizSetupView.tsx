@@ -16,6 +16,7 @@ import {
   type NadiaAnswerOrder,
 } from '../lib/nadiaUtils';
 import { buildPasswordCardsPrintHtml } from '../lib/passwordUtils';
+import { buildCheckPdfHtml } from '../lib/checkPdfUtils';
 import ScalettaSerataBox from '../components/ScalettaSerataBox';
 import type { ScalettaConfig } from '../lib/scalettaUtils';
 
@@ -149,6 +150,7 @@ export interface Gioco5Setup {
   sfondoSpiegazione?: string;
   audioSpiegazione?: string;
   audioTransizione?: string;
+  audioCoppa?: string;
 }
 
 export interface BoxGenericSetup {
@@ -605,6 +607,7 @@ function normalizeGioco5(raw: any, def: Gioco5Setup): Gioco5Setup {
     sfondoSpiegazione: raw.sfondoSpiegazione || '',
     audioSpiegazione: raw.audioSpiegazione || '',
     audioTransizione: raw.audioTransizione || def.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO,
+    audioCoppa: raw.audioCoppa !== undefined ? raw.audioCoppa : (def.audioCoppa || ''),
   };
 }
 
@@ -842,6 +845,7 @@ export function getDefaultSetupState(): QuizSetupState {
       sfondoSpiegazione: '',
       audioSpiegazione: '',
       audioTransizione: DEFAULT_MAPPA_TRANSIZIONE_AUDIO,
+      audioCoppa: '',
       sfondoGenerale: '/sfondo_finale_acqua.jpg',
       numeroDomande: 15,
       domande: Array.from({ length: 15 }, (_, i) => ({
@@ -1075,6 +1079,54 @@ function GridStepPreview({
   );
 }
 
+type SetupSectionKey =
+  | 'scaletta'
+  | 'nadia'
+  | 'max'
+  | 'box0'
+  | 'box1'
+  | 'box2'
+  | 'box3'
+  | 'box4'
+  | 'box5'
+  | 'punteggi';
+
+const ALL_SETUP_SECTION_KEYS: SetupSectionKey[] = [
+  'scaletta',
+  'nadia',
+  'max',
+  'box0',
+  'box1',
+  'box2',
+  'box3',
+  'box4',
+  'box5',
+  'punteggi',
+];
+
+const SETUP_COLLAPSED_STORAGE_KEY = 'imperio_setup_collapsed_sections_v1';
+
+function loadInitialCollapsedSections(): Record<SetupSectionKey, boolean> {
+  const defaults = ALL_SETUP_SECTION_KEYS.reduce(
+    (acc, key) => ({ ...acc, [key]: false }),
+    {} as Record<SetupSectionKey, boolean>
+  );
+  try {
+    const raw = window.localStorage.getItem(SETUP_COLLAPSED_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<Record<SetupSectionKey, unknown>>;
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    for (const key of ALL_SETUP_SECTION_KEYS) {
+      if (typeof parsed[key] === 'boolean') {
+        defaults[key] = parsed[key] as boolean;
+      }
+    }
+  } catch {
+    // Ignora errori di accesso/parsing localStorage
+  }
+  return defaults;
+}
+
 export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   const [state, setState] = useState<QuizSetupState>(getDefaultSetupState());
   const stateRef = React.useRef<QuizSetupState>(state);
@@ -1289,6 +1341,65 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   }, []);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [pdfMenuMode, setPdfMenuMode] = useState<'risposte' | 'check'>('risposte');
+  const [openPdfMenu, setOpenPdfMenu] = useState(false);
+  const headerPdfMenuRef = React.useRef<HTMLDivElement>(null);
+  const [collapsedSections, setCollapsedSections] = useState<Record<SetupSectionKey, boolean>>(
+    loadInitialCollapsedSections
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SETUP_COLLAPSED_STORAGE_KEY, JSON.stringify(collapsedSections));
+    } catch {
+      // Ignora errori di scrittura localStorage
+    }
+  }, [collapsedSections]);
+
+  const setSectionCollapsed = (key: SetupSectionKey, collapsed: boolean) => {
+    setCollapsedSections((prev) => (prev[key] === collapsed ? prev : { ...prev, [key]: collapsed }));
+  };
+
+  const toggleSectionCollapsed = (key: SetupSectionKey) => {
+    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const collapsedCount = ALL_SETUP_SECTION_KEYS.filter((key) => collapsedSections[key]).length;
+  const allSectionsCollapsed = collapsedCount === ALL_SETUP_SECTION_KEYS.length;
+
+  const setAllSectionsCollapsed = (collapsed: boolean) => {
+    const next = ALL_SETUP_SECTION_KEYS.reduce(
+      (acc, key) => ({ ...acc, [key]: collapsed }),
+      {} as Record<SetupSectionKey, boolean>
+    );
+    setCollapsedSections(next);
+  };
+
+  const handleToggleAllSections = () => {
+    setAllSectionsCollapsed(!allSectionsCollapsed);
+  };
+
+  const renderSectionToggleButton = (key: SetupSectionKey, sectionLabel: string) => {
+    const isCollapsed = collapsedSections[key];
+    return (
+      <button
+        type="button"
+        aria-expanded={!isCollapsed}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleSectionCollapsed(key);
+        }}
+        title={isCollapsed ? `Espandi ${sectionLabel}` : `Riduci ${sectionLabel}`}
+        className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
+          isCollapsed
+            ? 'bg-white/10 hover:bg-white/15 text-white border-white/20'
+            : 'bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border-white/10'
+        }`}
+      >
+        {isCollapsed ? '▼ Espandi' : '▲ Riduci'}
+      </button>
+    );
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -1906,6 +2017,154 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     openPrintFallbackWindow(htmlDoc, 960, 720);
   };
 
+  useEffect(() => {
+    if (!openPdfMenu) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (headerPdfMenuRef.current?.contains(target)) {
+        return;
+      }
+      setOpenPdfMenu(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenPdfMenu(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openPdfMenu]);
+
+  const handleDownloadCheckPDF = async () => {
+    const htmlDoc = buildCheckPdfHtml(state, missingFiles);
+
+    if ((window as any).electron?.saveHtmlPdf) {
+      const res = await (window as any).electron.saveHtmlPdf({
+        html: htmlDoc,
+        defaultFileName: 'IMPERIO — Checklist Verifica 26.pdf',
+        landscape: false,
+        pageSize: 'A4',
+      });
+      if (res?.success) {
+        showToast('✅ PDF checklist di verifica salvato con successo!');
+      } else if (!res?.canceled) {
+        openPrintFallbackWindow(htmlDoc, 960, 720);
+      }
+      return;
+    }
+
+    openPrintFallbackWindow(htmlDoc, 960, 720);
+  };
+
+  const renderPdfSplitButton = () => {
+    const isCheck = pdfMenuMode === 'check';
+
+    const triggerDownload = () => {
+      setOpenPdfMenu(false);
+      if (isCheck) {
+        void handleDownloadCheckPDF();
+      } else {
+        void handleDownloadPDF();
+      }
+    };
+
+    return (
+      <div ref={headerPdfMenuRef} className="relative inline-flex items-stretch">
+        <button
+          type="button"
+          onClick={triggerDownload}
+          title={
+            isCheck
+              ? 'Genera il PDF checklist di verifica tecnica e contenuti per il 26'
+              : 'Genera un PDF riepilogativo con tutte le risposte inserite nel setup'
+          }
+          className="px-3.5 py-2 text-xs font-semibold rounded-l-lg bg-emerald-700/20 hover:bg-emerald-700/30 text-emerald-300 border border-emerald-600/30 hover:border-emerald-500/50 transition-all flex items-center gap-2"
+        >
+          <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d={
+                isCheck
+                  ? 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4'
+                  : 'M12 10v6m0 0l-3-3m3 3l3-3M3 17V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z'
+              }
+            />
+          </svg>
+          <span>{isCheck ? 'Scarica PDF Check (26)' : 'Scarica PDF Risposte'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setOpenPdfMenu((prev) => !prev)}
+          aria-haspopup="menu"
+          aria-expanded={openPdfMenu}
+          title="Scegli quale PDF generare"
+          className="px-2 py-2 rounded-r-lg bg-emerald-700/20 hover:bg-emerald-700/35 text-emerald-300 border border-l-0 border-emerald-600/30 hover:border-emerald-500/50 transition-all flex items-center justify-center"
+        >
+          <svg
+            className={`w-3.5 h-3.5 transition-transform duration-150 ${openPdfMenu ? 'rotate-180' : ''}`}
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+
+        {openPdfMenu && (
+          <div
+            role="menu"
+            className="absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl bg-[#1f1f23] border border-white/15 shadow-2xl p-1.5 backdrop-blur-md"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setPdfMenuMode('risposte');
+                setOpenPdfMenu(false);
+              }}
+              className={`w-full text-left px-3 py-2 rounded-lg transition-colors flex items-start gap-2.5 ${
+                pdfMenuMode === 'risposte'
+                  ? 'bg-emerald-700/25 text-emerald-200 border border-emerald-500/30'
+                  : 'text-slate-200 hover:bg-white/10 border border-transparent'
+              }`}
+            >
+              <span className="mt-0.5 text-sm leading-none">{pdfMenuMode === 'risposte' ? '✓' : '•'}</span>
+              <span className="flex flex-col">
+                <span className="text-xs font-semibold">PDF Risposte</span>
+                <span className="text-[10px] text-slate-400">Riepilogo completo con tutte le risposte</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setPdfMenuMode('check');
+                setOpenPdfMenu(false);
+              }}
+              className={`w-full text-left px-3 py-2 mt-1 rounded-lg transition-colors flex items-start gap-2.5 ${
+                pdfMenuMode === 'check'
+                  ? 'bg-emerald-700/25 text-emerald-200 border border-emerald-500/30'
+                  : 'text-slate-200 hover:bg-white/10 border border-transparent'
+              }`}
+            >
+              <span className="mt-0.5 text-sm leading-none">{pdfMenuMode === 'check' ? '✓' : '•'}</span>
+              <span className="flex flex-col">
+                <span className="text-xs font-semibold">PDF Check (26)</span>
+                <span className="text-[10px] text-slate-400">Checklist verifica tecnica, media e giochi</span>
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const persistSetupState = async (nextState: QuizSetupState, toastMsg: string) => {
     try {
       const cleanState = sanitizeSetupStateWithKnownAssets(nextState);
@@ -2273,6 +2532,16 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
   const previewAudioRef = React.useRef<HTMLAudioElement | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current.currentTime = 0;
+        previewAudioRef.current = null;
+      }
+    };
+  }, []);
+
   const togglePreviewAudio = (src: string) => {
     if (!src) return;
     if (previewAudioUrl === src && previewAudioRef.current) {
@@ -2597,6 +2866,19 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
         </div>
 
         <div className="relative flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleToggleAllSections}
+            title={
+              allSectionsCollapsed
+                ? 'Espandi tutte le schede del setup'
+                : 'Riduci tutte le schede del setup per scorrere più velocemente'
+            }
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-white/5 hover:bg-white/15 text-slate-200 hover:text-white border border-white/15 transition-all cursor-pointer whitespace-nowrap"
+          >
+            {allSectionsCollapsed ? '▼ Espandi tutte' : '▲ Riduci tutte'}
+          </button>
+
           {onStartQuiz && (
             <button
               type="button"
@@ -2612,15 +2894,18 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
 
           <button
             type="button"
-            onClick={handleDownloadPDF}
-            title="Genera un PDF riepilogativo con tutte le risposte inserite nel setup"
-            className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700/20 hover:bg-emerald-700/30 text-emerald-300 border border-emerald-600/30 hover:border-emerald-500/50 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-2"
+            onClick={handleResetSession}
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-red-950/40 hover:bg-red-950/70 text-red-300 border border-red-800/40 hover:border-red-600/60 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            title="Azzera lo stato di avanzamento e i punteggi dei giochi per ricominciare da capo"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3M3 17V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
+            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
             </svg>
-            Scarica PDF Risposte
+            Resetta Partita
           </button>
+
+          {renderPdfSplitButton()}
 
           <button
             type="button"
@@ -2642,18 +2927,47 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       </header>
 
       {/* Main Content Body */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-6 space-y-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
         
         {/* Header Title Section */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white/5 p-6 rounded-2xl border border-white/10 backdrop-blur">
           <div>
             <h2 className="text-xl font-bold text-white">Configurazione Moduli Gioco</h2>
             <p className="text-xs text-slate-400 mt-1">
-              Imposta le 5 sezioni di gioco. Seleziona le domande ed imposta audio, immagini, indizi e soluzioni.
+              Imposta le 5 sezioni di gioco. Seleziona le domande ed imposta audio, immagini, indizi e soluzioni. Clicca sull&apos;intestazione di qualsiasi scheda per ridurla o espanderla.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-white/40 uppercase tracking-wider font-semibold">Stato:</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {collapsedCount > 0 && !allSectionsCollapsed ? (
+              <>
+                <span className="px-2.5 py-1 text-[11px] rounded-full bg-white/5 border border-white/10 text-slate-300 font-medium whitespace-nowrap">
+                  {ALL_SETUP_SECTION_KEYS.length - collapsedCount}/{ALL_SETUP_SECTION_KEYS.length} aperte
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAllSectionsCollapsed(true)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  ▲ Riduci tutte
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAllSectionsCollapsed(false)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  ▼ Espandi tutte
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={handleToggleAllSections}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all cursor-pointer whitespace-nowrap"
+              >
+                {allSectionsCollapsed ? '▼ Espandi tutte le schede' : '▲ Riduci tutte le schede'}
+              </button>
+            )}
+            <span className="text-xs text-white/40 uppercase tracking-wider font-semibold ml-1">Stato:</span>
             <span className="px-3 py-1 text-xs rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-medium">
               Pronto per la modifica
             </span>
@@ -2664,6 +2978,8 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
         <ScalettaSerataBox
           state={state}
           value={state.scaletta}
+          collapsed={collapsedSections.scaletta}
+          onCollapsedChange={(next) => setSectionCollapsed('scaletta', next)}
           onChange={(nextScaletta) => {
             setState((prev) => ({
               ...prev,
@@ -2685,9 +3001,18 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
         />
 
         {/* ==================== BOX: MILLE E UNA NADIA ==================== */}
-        <div className="bg-[#1a1726] rounded-2xl border-2 border-amber-500/40 p-6 flex flex-col shadow-2xl shadow-amber-950/30 space-y-6">
+        <div
+          className={`bg-[#1a1726] rounded-2xl border-2 border-amber-500/40 flex flex-col shadow-2xl shadow-amber-950/30 transition-all ${
+            collapsedSections.nadia ? 'px-6 py-4' : 'p-6 space-y-6'
+          }`}
+        >
           {/* Box Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-amber-500/20 pb-4">
+          <div
+            onClick={() => toggleSectionCollapsed('nadia')}
+            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none ${
+              collapsedSections.nadia ? '' : 'border-b border-amber-500/20 pb-4'
+            }`}
+          >
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 p-[2px] shadow-lg shadow-orange-500/20 shrink-0">
                 <div className="w-full h-full bg-[#160e22] rounded-[10px] flex items-center justify-center text-amber-400 text-lg font-black">
@@ -2703,11 +3028,16 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 </p>
               </div>
             </div>
-            <span className="px-3 py-1 text-xs font-extrabold uppercase tracking-wider rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0 self-start sm:self-auto">
-              ✨ Evento Speciale
-            </span>
+            <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+              <span className="px-3 py-1 text-xs font-extrabold uppercase tracking-wider rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                ✨ Evento Speciale
+              </span>
+              {renderSectionToggleButton('nadia', 'Mille e una Nadia')}
+            </div>
           </div>
 
+          {!collapsedSections.nadia && (
+            <>
           {/* Riga Superiore: Sfondo Mappa, Sigla Ingresso/Uscita & Canzone Stacchetto Vittoria */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             {/* 1. Box Sfondo Lampada */}
@@ -3266,12 +3596,23 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               </div>
             </div>
           </div>
+            </>
+          )}
         </div>
 
         {/* ==================== BOX: MAX ==================== */}
-        <div className="bg-[#151a26] rounded-2xl border-2 border-cyan-500/40 p-6 flex flex-col shadow-2xl shadow-cyan-950/30 space-y-5">
+        <div
+          className={`bg-[#151a26] rounded-2xl border-2 border-cyan-500/40 flex flex-col shadow-2xl shadow-cyan-950/30 transition-all ${
+            collapsedSections.max ? 'px-6 py-4' : 'p-6 space-y-5'
+          }`}
+        >
           {/* Box Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-cyan-500/20 pb-4">
+          <div
+            onClick={() => toggleSectionCollapsed('max')}
+            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none ${
+              collapsedSections.max ? '' : 'border-b border-cyan-500/20 pb-4'
+            }`}
+          >
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-600 p-[2px] shadow-lg shadow-cyan-500/20 shrink-0">
                 <div className="w-full h-full bg-[#0e1522] rounded-[10px] flex items-center justify-center text-cyan-300 text-lg font-black">
@@ -3291,9 +3632,12 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               <span className="px-3 py-1 text-xs font-extrabold uppercase tracking-wider rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-400/40">
                 Box {maxData.targetBox} • D#{maxData.targetQuestion}
               </span>
+              {renderSectionToggleButton('max', 'Max')}
             </div>
           </div>
 
+          {!collapsedSections.max && (
+            <>
           {/* Selezione Domanda del Quiz associata */}
           <div className="bg-[#101624] p-4 rounded-xl border border-cyan-500/30 space-y-2">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -3486,12 +3830,23 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               )}
             </div>
           </div>
+            </>
+          )}
         </div>
 
         {/* ==================== BOX 0: SCENETTA, SIGLE E SPIEGAZIONE GENERALE ==================== */}
-        <div className="bg-[#181826] rounded-2xl border-2 border-indigo-500/40 p-6 flex flex-col shadow-2xl space-y-6">
+        <div
+          className={`bg-[#181826] rounded-2xl border-2 border-indigo-500/40 flex flex-col shadow-2xl transition-all ${
+            collapsedSections.box0 ? 'px-6 py-4' : 'p-6 space-y-6'
+          }`}
+        >
           {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-indigo-500/20 pb-4">
+          <div
+            onClick={() => toggleSectionCollapsed('box0')}
+            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none ${
+              collapsedSections.box0 ? '' : 'border-b border-indigo-500/20 pb-4'
+            }`}
+          >
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 p-[2px] shadow-lg shadow-indigo-500/20 shrink-0">
                 <div className="w-full h-full bg-[#120f1e] rounded-[10px] flex items-center justify-center text-indigo-300 text-lg font-black">
@@ -3507,11 +3862,16 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 </p>
               </div>
             </div>
-            <span className="px-3 py-1 text-xs font-extrabold uppercase tracking-wider rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 shrink-0 self-start sm:self-auto">
-              7 PASSAGGI INTRODUTTIVI
-            </span>
+            <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+              <span className="px-3 py-1 text-xs font-extrabold uppercase tracking-wider rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                7 PASSAGGI INTRODUTTIVI
+              </span>
+              {renderSectionToggleButton('box0', 'BOX 0')}
+            </div>
           </div>
 
+          {!collapsedSections.box0 && (
+            <>
           {/* Griglia a 4 sezioni */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* 1. SCENETTA */}
@@ -4727,17 +5087,28 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               </div>
             </div>
           </div>
+            </>
+          )}
       </div>
 
         {/* 5 Boxes Container Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           
           {/* ==================== BOX 1: GIOCO 1 ==================== */}
-          <div className="bg-[#1c1c21] rounded-2xl border border-white/10 p-6 flex flex-col shadow-xl space-y-5">
+          <div
+            className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-xl transition-all ${
+              collapsedSections.box1 ? 'px-6 py-4' : 'p-6 space-y-5'
+            }`}
+          >
             {/* Box 1 Header */}
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+            <div
+              onClick={() => toggleSectionCollapsed('box1')}
+              className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
+                collapsedSections.box1 ? '' : 'border-b border-white/10 pb-4'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-[#d24726]/20 border border-[#d24726]/40 text-[#d24726] font-extrabold flex items-center justify-center text-sm">
+                <span className="w-8 h-8 rounded-lg bg-[#d24726]/20 border border-[#d24726]/40 text-[#d24726] font-extrabold flex items-center justify-center text-sm shrink-0">
                   1
                 </span>
                 <div>
@@ -4745,11 +5116,16 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   <p className="text-[11px] text-slate-400">Modulo 10 domande</p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded bg-[#d24726]/10 text-[#d24726] border border-[#d24726]/20">
-                10 Domande
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded bg-[#d24726]/10 text-[#d24726] border border-[#d24726]/20">
+                  10 Domande
+                </span>
+                {renderSectionToggleButton('box1', 'GIOCO 1')}
+              </div>
             </div>
 
+            {!collapsedSections.box1 && (
+              <>
             {/* Configurazione Nome e Sottotitolo Gioco 1 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/5 p-3.5 rounded-xl border border-[#d24726]/30">
               <div>
@@ -5813,14 +6189,25 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             </div>
               </>
             )}
+              </>
+            )}
           </div>
 
           {/* ==================== BOX 2: GIOCO 2 ==================== */}
-          <div className="bg-[#1c1c21] rounded-2xl border border-white/10 p-6 flex flex-col shadow-xl space-y-5">
+          <div
+            className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-xl transition-all ${
+              collapsedSections.box2 ? 'px-6 py-4' : 'p-6 space-y-5'
+            }`}
+          >
             {/* Box 2 Header */}
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+            <div
+              onClick={() => toggleSectionCollapsed('box2')}
+              className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
+                collapsedSections.box2 ? '' : 'border-b border-white/10 pb-4'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-500/40 text-indigo-400 font-extrabold flex items-center justify-center text-sm">
+                <span className="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-500/40 text-indigo-400 font-extrabold flex items-center justify-center text-sm shrink-0">
                   2
                 </span>
                 <div>
@@ -5828,11 +6215,16 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   <p className="text-[11px] text-slate-400">Modulo 6 domande</p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                6 Domande
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                  6 Domande
+                </span>
+                {renderSectionToggleButton('box2', 'GIOCO 2')}
+              </div>
             </div>
 
+            {!collapsedSections.box2 && (
+              <>
             {/* Configurazione Nome e Sottotitolo Gioco 2 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/5 p-3.5 rounded-xl border border-indigo-500/30">
               <div>
@@ -6862,15 +7254,26 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             </div>
               </>
             )}
+              </>
+            )}
           </div>
 
         </div>
 
         {/* BOX 3 — Password (full width) */}
-        <div className="bg-[#1c1c21] rounded-2xl border border-white/10 p-6 flex flex-col shadow-xl space-y-5">
-          <div className="flex items-center justify-between border-b border-white/10 pb-4">
+        <div
+          className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-xl transition-all ${
+            collapsedSections.box3 ? 'px-6 py-4' : 'p-6 space-y-5'
+          }`}
+        >
+          <div
+            onClick={() => toggleSectionCollapsed('box3')}
+            className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
+              collapsedSections.box3 ? '' : 'border-b border-white/10 pb-4'
+            }`}
+          >
             <div className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 font-extrabold flex items-center justify-center text-sm">
+              <span className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 font-extrabold flex items-center justify-center text-sm shrink-0">
                 3
               </span>
               <div>
@@ -6878,10 +7281,13 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 <p className="text-[11px] text-slate-400">Modulo Password</p>
               </div>
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
               <button
                 type="button"
-                onClick={handleOpenPasswordCardsPreview}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenPasswordCardsPreview();
+                }}
                 title="Apri l'anteprima dei cartoncini del Gioco 3 (Password) con griglia, squadre, bomba e suggerimenti"
                 className="px-3 py-1 text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer"
               >
@@ -6890,9 +7296,12 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                 3 Domande
               </span>
+              {renderSectionToggleButton('box3', 'BOX 3')}
             </div>
           </div>
 
+          {!collapsedSections.box3 && (
+            <>
           {/* Configurazione Nome e Sottotitolo Gioco 3 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/5 p-3.5 rounded-xl border border-emerald-500/30 max-w-xl">
             <div>
@@ -7587,14 +7996,25 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
           </div>
             </>
           )}
+            </>
+          )}
         </div>
 
         {/* BOX 4 — Frase Tempo (Full Width, BOX 5 rimosso dal setup) */}
-        <div className="pt-4">
-          <div className="bg-[#1c1c21] rounded-2xl border border-white/10 p-6 flex flex-col gap-5 shadow-lg">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+        <div className={collapsedSections.box4 ? '' : 'pt-2'}>
+          <div
+            className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-lg transition-all ${
+              collapsedSections.box4 ? 'px-6 py-4' : 'p-6 gap-5'
+            }`}
+          >
+            <div
+              onClick={() => toggleSectionCollapsed('box4')}
+              className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
+                collapsedSections.box4 ? '' : 'border-b border-white/10 pb-4'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 font-extrabold flex items-center justify-center text-sm shadow-inner">
+                <span className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 font-extrabold flex items-center justify-center text-sm shadow-inner shrink-0">
                   4
                 </span>
                 <div>
@@ -7606,11 +8026,16 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   </p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                Frase Tempo
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                  Frase Tempo
+                </span>
+                {renderSectionToggleButton('box4', 'GIOCO 4')}
+              </div>
             </div>
 
+            {!collapsedSections.box4 && (
+              <>
             {/* Configurazione Nome e Sottotitolo Gioco 4 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/5 p-3.5 rounded-xl border border-cyan-500/30 max-w-xl">
               <div>
@@ -8181,15 +8606,26 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 Totale: <strong className="text-white">{state.gioco4?.frasi?.length || 0}</strong> frasi salvate
               </span>
             </div>
+              </>
+            )}
           </div>
         </div>
 
         {/* ==================== BOX 5: FINALE A SQUADRE ==================== */}
-        <div className="pt-4">
-          <div className="bg-[#1c1c21] rounded-2xl border border-white/10 p-6 flex flex-col gap-5 shadow-lg">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+        <div className={collapsedSections.box5 ? '' : 'pt-2'}>
+          <div
+            className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-lg transition-all ${
+              collapsedSections.box5 ? 'px-6 py-4' : 'p-6 gap-5'
+            }`}
+          >
+            <div
+              onClick={() => toggleSectionCollapsed('box5')}
+              className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
+                collapsedSections.box5 ? '' : 'border-b border-white/10 pb-4'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-red-500/20 border border-red-500/40 text-red-400 font-extrabold flex items-center justify-center text-sm shadow-inner">
+                <span className="w-8 h-8 rounded-lg bg-red-500/20 border border-red-500/40 text-red-400 font-extrabold flex items-center justify-center text-sm shadow-inner shrink-0">
                   5
                 </span>
                 <div>
@@ -8201,11 +8637,16 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   </p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-red-500/10 text-red-400 border border-red-500/20">
-                Gran Finale
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-red-500/10 text-red-400 border border-red-500/20">
+                  Gran Finale
+                </span>
+                {renderSectionToggleButton('box5', 'GIOCO 5')}
+              </div>
             </div>
 
+            {!collapsedSections.box5 && (
+              <>
             {/* Configurazione Nome e Sottotitolo Gioco 5 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/5 p-3.5 rounded-xl border border-red-500/30 max-w-xl">
               <div>
@@ -8496,6 +8937,69 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 </div>
               </div>
 
+              {/* Audio Coppa / Squadra Vincitrice (Opzionale) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-[11px] font-semibold text-amber-300">
+                    🏆 Audio Coppa / Squadra Vincitrice (Opzionale):
+                  </label>
+                  <span className="text-[10px] text-white/40">Parte automaticamente quando appare la coppa finale</span>
+                </div>
+                <div className="flex items-center gap-2 bg-[#141417] p-1.5 rounded-lg border border-amber-500/20">
+                  {state.gioco5.audioCoppa?.startsWith('data:') || state.gioco5.audioCoppa?.startsWith('idb://') ? (
+                    <div className="flex-1 flex items-center justify-between bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white">
+                      <span className="text-emerald-400 font-medium truncate max-w-[200px]">
+                        🎵 {formatBase64Info(state.gioco5.audioCoppa)?.name || 'Audio Caricato'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setState(prev => ({ ...prev, gioco5: { ...prev.gioco5, audioCoppa: '' } }))}
+                        className="text-red-400 hover:text-red-300 font-semibold cursor-pointer text-[10px] bg-transparent border-0"
+                      >
+                        Rimuovi
+                      </button>
+                    </div>
+                  ) : (
+                    <input
+                      type="text"
+                      placeholder="Percorso audio (es. /Audio/vittoria.mp3) o clicca Sfoglia..."
+                      value={state.gioco5.audioCoppa || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setState(prev => ({ ...prev, gioco5: { ...prev.gioco5, audioCoppa: val } }));
+                      }}
+                      className="flex-1 bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white placeholder:text-white/30 focus:outline-none focus:border-amber-400"
+                    />
+                  )}
+                  {state.gioco5.audioCoppa && (
+                    <button
+                      type="button"
+                      onClick={() => togglePreviewAudio(state.gioco5.audioCoppa!)}
+                      className={`px-2.5 py-1 text-[10px] font-bold rounded cursor-pointer transition-colors ${
+                        previewAudioUrl === state.gioco5.audioCoppa
+                          ? 'bg-red-500 text-white font-black'
+                          : 'bg-white/10 hover:bg-white/15 text-white'
+                      }`}
+                    >
+                      {previewAudioUrl === state.gioco5.audioCoppa ? '⏸ Ferma' : '▶ Ascolta'}
+                    </button>
+                  )}
+                  <label className="px-2.5 py-1 text-[10px] font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/30 rounded cursor-pointer shrink-0 text-center">
+                    🎵 Sfoglia
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleFileUpload(e, (base64) =>
+                          setState(prev => ({ ...prev, gioco5: { ...prev.gioco5, audioCoppa: base64 } }))
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+
               {/* 3. Video Spiegazione Box 5 (Opzionale) */}
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-semibold text-slate-300">
@@ -8748,15 +9252,26 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 </table>
               </div>
             </div>
+              </>
+            )}
           </div>
         </div>
 
         {/* BOX PUNTEGGI — Impostazioni dei Punteggi */}
-        <div className="pt-4">
-          <div className="bg-[#1c1c21] rounded-2xl border border-white/10 p-6 flex flex-col gap-5 shadow-lg">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+        <div className={collapsedSections.punteggi ? '' : 'pt-2'}>
+          <div
+            className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-lg transition-all ${
+              collapsedSections.punteggi ? 'px-6 py-4' : 'p-6 gap-5'
+            }`}
+          >
+            <div
+              onClick={() => toggleSectionCollapsed('punteggi')}
+              className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
+                collapsedSections.punteggi ? '' : 'border-b border-white/10 pb-4'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-400 font-extrabold flex items-center justify-center text-sm shadow-inner">
+                <span className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-400 font-extrabold flex items-center justify-center text-sm shadow-inner shrink-0">
                   🏆
                 </span>
                 <div>
@@ -8768,11 +9283,16 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   </p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                Punteggi
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                  Punteggi
+                </span>
+                {renderSectionToggleButton('punteggi', 'Impostazioni Punteggi')}
+              </div>
             </div>
 
+            {!collapsedSections.punteggi && (
+              <>
             {/* Sfondo Classifica */}
             <div className="bg-white/5 p-4 rounded-xl border border-white/5 space-y-3">
               <div className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
@@ -8894,49 +9414,13 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 ))}
               </div>
             </div>
+              </>
+            )}
 
           </div>
         </div>
 
       </main>
-
-      {/* Bottom Save Action Footer */}
-      <footer className="border-t border-white/10 bg-[#18181b] p-4 flex items-center justify-between max-w-7xl w-full mx-auto mt-8 rounded-t-xl">
-        <div className="text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center gap-3">
-          <span>Tutti i file caricati e le impostazioni vengono salvati in modo permanente.</span>
-          <button
-            type="button"
-            onClick={handleResetSession}
-            className="px-3 py-1.5 text-[10px] font-semibold rounded-lg bg-red-950/40 hover:bg-red-950/60 text-red-400 border border-red-900/40 hover:border-red-800/60 transition-all flex items-center gap-1.5 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
-            title="Azzera lo stato di avanzamento e i punteggi dei giochi per ricominciare da capo"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 8H18V5" />
-            </svg>
-            Resetta Partita
-          </button>
-        </div>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={handleDownloadPDF}
-            title="Genera un PDF riepilogativo con tutte le risposte inserite nel setup"
-            className="px-4 py-2.5 text-xs font-semibold rounded-lg bg-emerald-700/20 hover:bg-emerald-700/30 text-emerald-300 border border-emerald-600/30 hover:border-emerald-500/50 transition-all flex items-center gap-2"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3M3 17V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
-            </svg>
-            📄 Scarica PDF Risposte
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            className="px-6 py-2.5 text-xs font-bold rounded-lg bg-gradient-to-r from-[#d24726] to-[#e85a38] hover:from-[#e85a38] hover:to-[#f97316] text-white shadow-lg shadow-[#d24726]/20 transition-all flex items-center gap-2"
-          >
-            💾 Salva Impostazioni
-          </button>
-        </div>
-      </footer>
     </div>
   );
 }

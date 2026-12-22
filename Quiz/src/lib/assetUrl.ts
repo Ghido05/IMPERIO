@@ -46,6 +46,7 @@ export const KNOWN_PUBLIC_ASSETS: Record<string, string> = {
   '0_1_2_3_4_5_YO CONTIGO TU CONMIGO VERSIONE LUNGA.mp3': '/Audio/strumenti/0_1_2_3_4_5_YO CONTIGO TU CONMIGO VERSIONE LUNGA.mp3',
   '0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3': '/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3',
   'ingresso_coppa.mp3': '/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3',
+  'we are the champions.mp3': '/Audio/stacchetto/we are the champions.mp3',
   '3_2_intro_FRAGOLE PANNA CHAMPAGNE (SONG DOLCI).mp3': '/Audio/strumenti/3_2_intro_FRAGOLE PANNA CHAMPAGNE (SONG DOLCI).mp3',
   '3_3MEDLEY PROGRAMMI TELEVISIVI.mp3': '/Audio/strumenti/3_3MEDLEY PROGRAMMI TELEVISIVI.mp3',
   '0_1_scenetta_sala_chirurgica.jpg': '/Icone/sfondi/0_1_scenetta_sala_chirurgica.jpg',

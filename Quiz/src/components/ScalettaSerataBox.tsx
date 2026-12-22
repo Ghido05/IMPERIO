@@ -20,6 +20,8 @@ interface ScalettaSerataBoxProps {
   onQuietPersist?: (nextConfig: ScalettaConfig) => void;
   onOpenPrintWindow: (htmlDoc: string) => void;
   onToast: (msg: string) => void;
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
 }
 
 const DEFAULT_SCALETTA_CONFIG: ScalettaConfig = {
@@ -57,6 +59,8 @@ export default function ScalettaSerataBox({
   onQuietPersist,
   onOpenPrintWindow,
   onToast,
+  collapsed,
+  onCollapsedChange,
 }: ScalettaSerataBoxProps) {
   const config: ScalettaConfig = useMemo(
     () => ({
@@ -71,7 +75,12 @@ export default function ScalettaSerataBox({
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [internalCollapsed, setInternalCollapsed] = useState(false);
+  const isCollapsed = collapsed !== undefined ? collapsed : internalCollapsed;
+  const setCollapsed = (next: boolean) => {
+    setInternalCollapsed(next);
+    onCollapsedChange?.(next);
+  };
   const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
   const [expandedBoxes, setExpandedBoxes] = useState<Record<number, boolean>>({ 0: true, 99: true });
   const quietSaveTimerRef = useRef<number | null>(null);
@@ -118,7 +127,7 @@ export default function ScalettaSerataBox({
         mediaDurations: durations,
         savedAt: new Date().toISOString(),
       };
-      setIsCollapsed(false);
+      setCollapsed(false);
       await onSave(nextConfig, '📅 Scaletta della serata generata e salvata!');
       setHasUnsavedEdits(false);
     } catch (err) {
@@ -128,7 +137,7 @@ export default function ScalettaSerataBox({
         isGenerated: true,
         savedAt: new Date().toISOString(),
       };
-      setIsCollapsed(false);
+      setCollapsed(false);
       await onSave(nextConfig, '⚠️ Scaletta generata con stime e salvata');
       setHasUnsavedEdits(false);
     } finally {
@@ -231,6 +240,58 @@ export default function ScalettaSerataBox({
 
   // Stato iniziale: nessuna scaletta ancora generata
   if (!config.isGenerated || !scaletta) {
+    if (isCollapsed) {
+      return (
+        <div
+          onClick={() => setCollapsed(false)}
+          className="w-full bg-gradient-to-r from-[#1a1c2e] via-[#1f1930] to-[#231926] hover:from-[#20233a] hover:via-[#261e3b] hover:to-[#2b1e2e] rounded-2xl border-2 border-amber-500/40 px-6 py-4 shadow-xl shadow-amber-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none transition-all"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 p-[2px] shrink-0">
+              <div className="w-full h-full bg-[#151221] rounded-[10px] flex items-center justify-center text-lg">
+                {isLoading ? '⏳' : '📅'}
+              </div>
+            </div>
+            <div>
+              <h3 className="text-base font-black text-white tracking-wide flex flex-wrap items-center gap-2">
+                SCALETTA DELLA SERATA
+                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                  Inizio {config.startTime || '20:30'}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-400">Scheda ridotta — clicca per espandere o generare la scaletta</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleGenerate();
+              }}
+              disabled={isLoading}
+              className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 text-xs font-extrabold uppercase tracking-wider shadow-md shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-50"
+            >
+              {isLoading ? '⏳ Lettura...' : '⚡ Genera'}
+            </button>
+            <button
+              type="button"
+              aria-expanded={false}
+              onClick={(e) => {
+                e.stopPropagation();
+                setCollapsed(false);
+              }}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all cursor-pointer whitespace-nowrap"
+              title="Espandi pannello scaletta"
+            >
+              ▼ Espandi
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         role="button"
@@ -268,6 +329,18 @@ export default function ScalettaSerataBox({
             <span className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 group-hover:from-amber-400 group-hover:to-orange-400 text-zinc-950 text-xs font-extrabold uppercase tracking-wider shadow-lg shadow-amber-500/25 transition-all">
               {isLoading ? 'Lettura video in corso...' : '⚡ Genera e Salva Scaletta'}
             </span>
+            <button
+              type="button"
+              aria-expanded={true}
+              onClick={(e) => {
+                e.stopPropagation();
+                setCollapsed(true);
+              }}
+              className="px-3 py-2 text-xs font-semibold rounded-xl bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/10 transition-all cursor-pointer whitespace-nowrap"
+              title="Riduci pannello scaletta"
+            >
+              ▲ Riduci
+            </button>
           </div>
         </div>
       </div>
@@ -277,10 +350,13 @@ export default function ScalettaSerataBox({
   // Stato salvato ma compattato dall'utente
   if (isCollapsed) {
     return (
-      <div className="w-full bg-gradient-to-r from-[#1a1c2e] via-[#1f1930] to-[#231926] rounded-2xl border-2 border-amber-500/40 p-5 shadow-xl shadow-amber-950/20 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 p-[2px] shrink-0">
-            <div className="w-full h-full bg-[#151221] rounded-[10px] flex items-center justify-center text-xl">
+      <div
+        onClick={() => setCollapsed(false)}
+        className="w-full bg-gradient-to-r from-[#1a1c2e] via-[#1f1930] to-[#231926] hover:from-[#20233a] hover:via-[#261e3b] hover:to-[#2b1e2e] rounded-2xl border-2 border-amber-500/40 px-6 py-4 shadow-xl shadow-amber-950/20 flex flex-col md:flex-row md:items-center justify-between gap-4 cursor-pointer select-none transition-all"
+      >
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 p-[2px] shrink-0">
+            <div className="w-full h-full bg-[#151221] rounded-[10px] flex items-center justify-center text-lg">
               📅
             </div>
           </div>
@@ -294,8 +370,8 @@ export default function ScalettaSerataBox({
                 {formatClockTime(scaletta.startSec)} → {formatClockTime(scaletta.endSec)} ({formatDurationCompact(scaletta.totalDurationSec)})
               </span>
             </h3>
-            <p className="text-xs text-slate-300/75 mt-1">
-              Scaletta salvata e sincronizzata con l&apos;iPad. Apri per modificare orari, durata o note di Box 0 e Pausa.
+            <p className="text-xs text-slate-300/75 mt-0.5">
+              Scaletta salvata e sincronizzata con l&apos;iPad. Clicca per aprire e modificare orari o note.
             </p>
           </div>
         </div>
@@ -303,18 +379,25 @@ export default function ScalettaSerataBox({
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={handleGenerate}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleGenerate();
+            }}
             disabled={isLoading}
-            className="px-3 py-2 text-xs font-semibold rounded-xl bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all cursor-pointer disabled:opacity-50"
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all cursor-pointer disabled:opacity-50"
           >
             {isLoading ? '⏳ Lettura...' : '🔄 Ricalcola Video'}
           </button>
           <button
             type="button"
-            onClick={() => setIsCollapsed(false)}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 text-xs font-extrabold uppercase tracking-wider shadow-lg shadow-amber-500/25 transition-all cursor-pointer"
+            aria-expanded={false}
+            onClick={(e) => {
+              e.stopPropagation();
+              setCollapsed(false);
+            }}
+            className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 text-xs font-extrabold uppercase tracking-wider shadow-lg shadow-amber-500/25 transition-all cursor-pointer whitespace-nowrap"
           >
-            👁️ Apri Scaletta
+            ▼ Apri Scaletta
           </button>
         </div>
       </div>
@@ -397,7 +480,8 @@ export default function ScalettaSerataBox({
           </button>
           <button
             type="button"
-            onClick={() => setIsCollapsed(true)}
+            aria-expanded={true}
+            onClick={() => setCollapsed(true)}
             className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/10 transition-all cursor-pointer"
             title="Riduci pannello scaletta (mantiene i dati salvati)"
           >

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useGameData } from './context/GameDataContext';
 import { useScores } from './context/ScoreContext';
 import { useSyncedState } from './hooks/useSyncedState';
-import { assetUrl } from './lib/assetUrl';
+import { assetUrl, findKnownPublicAsset } from './lib/assetUrl';
 import { sendSerialReset } from './lib/webSerial';
 import { playTeamBookingSound } from './lib/teamBookingSound';
 
@@ -165,7 +165,7 @@ const BONUS_CONFIGS = [
 ];
 
 // Audio synthesizer for zero-dependency sounds (solo relatore o sandbox)
-function playSound(type: 'roll' | 'land' | 'correct' | 'wrong' | 'eliminate' | 'wipeout' | 'victory') {
+function playSound(type: 'roll' | 'land' | 'correct' | 'wrong' | 'eliminate' | 'wipeout' | 'victory'): AudioContext | null {
   if (typeof window !== 'undefined') {
     const mode = new URLSearchParams(window.location.search).get('mode');
     if (
@@ -176,12 +176,12 @@ function playSound(type: 'roll' | 'land' | 'correct' | 'wrong' | 'eliminate' | '
       mode === 'ipad' ||
       mode === 'obs-remote'
     ) {
-      return;
+      return null;
     }
   }
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
+    if (!AudioCtx) return null;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
 
@@ -358,7 +358,10 @@ function playSound(type: 'roll' | 'land' | 'correct' | 'wrong' | 'eliminate' | '
         osc.stop(now + 0.8 + s * 0.08 + 0.22);
       }
     }
-  } catch {}
+    return ctx;
+  } catch {
+    return null;
+  }
 }
 
 function getNextTeam(team: TeamId, dir: 'left' | 'right'): TeamId {
@@ -1219,6 +1222,7 @@ export default function FinaleSquadre_Board({
     sfondo?: string;
     numeroDomande?: number;
     domande?: FinaleDomandaItem[];
+    audioCoppa?: string;
   } | null;
 
   const { scores, bonuses, toggleBonus } = useScores();
@@ -1417,39 +1421,77 @@ export default function FinaleSquadre_Board({
   const teamNames =
     (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3 ? syncedTeamNames : null) ||
     fallbackTeamNames;
-  const [setupConfig, setSetupConfig] = useState<any>(null);
-
-  // Load team names and setup configuration (aggiornato anche su modifiche live al setup)
-  useEffect(() => {
-    const loadSetup = () => {
+  const [setupConfig, setSetupConfig] = useState<any>(() => {
+    try {
       const saved = localStorage.getItem('imperio_quiz_setup_config_v1');
-      if (!saved) return;
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  // Load team names and setup configuration (aggiornato anche su modifiche live al setup, Electron file condiviso e IndexedDB)
+  useEffect(() => {
+    let cancelled = false;
+    const applyParsed = (parsed: any) => {
+      if (!parsed || cancelled) return;
+      setSetupConfig(parsed);
+      if (parsed?.punteggi?.nomiSquadre && Array.isArray(parsed.punteggi.nomiSquadre)) {
+        setFallbackTeamNames([
+          parsed.punteggi.nomiSquadre[0] || 'SQUADRA 1',
+          parsed.punteggi.nomiSquadre[1] || 'SQUADRA 2',
+          parsed.punteggi.nomiSquadre[2] || 'SQUADRA 3',
+        ]);
+      }
+    };
+    const loadSetup = async () => {
+      const saved = localStorage.getItem('imperio_quiz_setup_config_v1');
+      if (saved) {
+        try {
+          applyParsed(JSON.parse(saved));
+        } catch {}
+      }
+      const electronApi = (window as any).electron;
+      if (electronApi?.readSetupFile) {
+        try {
+          const fromShared = await electronApi.readSetupFile();
+          if (fromShared) {
+            applyParsed(fromShared);
+            return;
+          }
+        } catch {}
+      }
       try {
-        const parsed = JSON.parse(saved);
-        setSetupConfig(parsed);
-        if (parsed?.punteggi?.nomiSquadre && Array.isArray(parsed.punteggi.nomiSquadre)) {
-          setFallbackTeamNames([
-            parsed.punteggi.nomiSquadre[0] || 'SQUADRA 1',
-            parsed.punteggi.nomiSquadre[1] || 'SQUADRA 2',
-            parsed.punteggi.nomiSquadre[2] || 'SQUADRA 3',
-          ]);
-        }
+        const { loadSetupStateDb } = await import('./lib/quizDb');
+        const dbState = await loadSetupStateDb();
+        if (dbState) applyParsed(dbState);
       } catch {}
     };
-    loadSetup();
+    void loadSetup();
     const handleStorage = (e: Event) => {
       const key =
         (e as StorageEvent).key ??
         (e as CustomEvent<{ key?: string }>).detail?.key;
       if (!key || key === 'imperio_quiz_setup_config_v1') {
-        loadSetup();
+        void loadSetup();
       }
     };
     window.addEventListener('storage', handleStorage);
     window.addEventListener('local-storage-update', handleStorage);
+    const electronApi = (window as any).electron;
+    let unsubscribeElectron: (() => void) | undefined;
+    if (electronApi?.onStateUpdate) {
+      unsubscribeElectron = electronApi.onStateUpdate((state: any) => {
+        if (state?.setupStateUpdate) {
+          applyParsed(state.setupStateUpdate);
+        }
+      });
+    }
     return () => {
+      cancelled = true;
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('local-storage-update', handleStorage);
+      if (unsubscribeElectron) unsubscribeElectron();
     };
   }, []);
 
@@ -1568,16 +1610,186 @@ export default function FinaleSquadre_Board({
   }, [hasEliminatedMembers, aliveTeams]);
 
   const [dismissTrophy, setDismissTrophy] = useState(false);
+  const [trophyAudioPlaying, setTrophyAudioPlaying] = useState(false);
   const prevWinnerRef = useRef<TeamId | null>(null);
+  const trophyAudioRef = useRef<HTMLAudioElement | null>(null);
+  const trophySynthCtxRef = useRef<AudioContext | null>(null);
+  const trophyAudioObjectUrlRef = useRef<string | null>(null);
+  const trophyAudioSessionIdRef = useRef<number>(0);
+  const trophyPlayedRef = useRef<{ teamId: TeamId; audioUrl: string } | null>(null);
 
-  // Play fanfare when winner emerges
+  const getGlobalTrophyAudios = useCallback((): Set<HTMLAudioElement> => {
+    const win = window as unknown as { __imperioTrophyAudios?: Set<HTMLAudioElement> };
+    if (!win.__imperioTrophyAudios) {
+      win.__imperioTrophyAudios = new Set<HTMLAudioElement>();
+    }
+    return win.__imperioTrophyAudios;
+  }, []);
+
+  const stopAllTrophyAudioElements = useCallback(() => {
+    const tracked = getGlobalTrophyAudios();
+    if (trophyAudioRef.current) {
+      tracked.add(trophyAudioRef.current);
+    }
+    tracked.forEach((audio) => {
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.src = '';
+      } catch {}
+    });
+    tracked.clear();
+    trophyAudioRef.current = null;
+  }, [getGlobalTrophyAudios]);
+
+  const stopTrophyAudio = useCallback(() => {
+    trophyAudioSessionIdRef.current += 1;
+    stopAllTrophyAudioElements();
+    if (trophySynthCtxRef.current) {
+      try {
+        void trophySynthCtxRef.current.close();
+      } catch {}
+      trophySynthCtxRef.current = null;
+    }
+    if (trophyAudioObjectUrlRef.current) {
+      URL.revokeObjectURL(trophyAudioObjectUrlRef.current);
+      trophyAudioObjectUrlRef.current = null;
+    }
+    setTrophyAudioPlaying(false);
+  }, [stopAllTrophyAudioElements]);
+
   useEffect(() => {
-    if (winningTeamId && prevWinnerRef.current !== winningTeamId) {
-      if (interactive) playSound('victory');
-      setDismissTrophy(false);
+    return () => {
+      stopTrophyAudio();
+      // Reset refs on unmount so React StrictMode remounts cleanly restart trophy audio
+      prevWinnerRef.current = null;
+      trophyPlayedRef.current = null;
+    };
+  }, [stopTrophyAudio]);
+
+  const resolvedAudioCoppa = useMemo(() => {
+    const raw = gameData?.audioCoppa || setupConfig?.gioco5?.audioCoppa || '';
+    return typeof raw === 'string' ? raw.trim() : '';
+  }, [gameData?.audioCoppa, setupConfig?.gioco5?.audioCoppa]);
+
+  const playFallbackVictoryFanfare = useCallback((sessionId: number) => {
+    if (trophyAudioSessionIdRef.current !== sessionId) return;
+    if (trophySynthCtxRef.current) {
+      try {
+        void trophySynthCtxRef.current.close();
+      } catch {}
+      trophySynthCtxRef.current = null;
+    }
+    trophySynthCtxRef.current = playSound('victory');
+  }, []);
+
+  const playTrophyAudio = useCallback(
+    (teamId: TeamId) => {
+      if (!interactive || isGamesMode) return;
+      stopTrophyAudio();
+      const sessionId = ++trophyAudioSessionIdRef.current;
+      trophyPlayedRef.current = { teamId, audioUrl: resolvedAudioCoppa };
+
+      if (!resolvedAudioCoppa) {
+        playFallbackVictoryFanfare(sessionId);
+        return;
+      }
+
+      const playResolvedUrl = (src: string, allowKnownFallback: boolean) => {
+        if (trophyAudioSessionIdRef.current !== sessionId) return;
+        stopAllTrophyAudioElements();
+        const audio = new Audio(src);
+        getGlobalTrophyAudios().add(audio);
+        trophyAudioRef.current = audio;
+        const onPlay = () => {
+          if (trophyAudioSessionIdRef.current === sessionId && trophyAudioRef.current === audio) {
+            setTrophyAudioPlaying(true);
+          }
+        };
+        const onStop = () => {
+          if (trophyAudioSessionIdRef.current === sessionId && trophyAudioRef.current === audio) {
+            setTrophyAudioPlaying(false);
+          }
+        };
+        audio.addEventListener('play', onPlay);
+        audio.addEventListener('pause', onStop);
+        audio.addEventListener('ended', onStop);
+        audio.play().catch((err) => {
+          if (
+            trophyAudioSessionIdRef.current !== sessionId ||
+            trophyAudioRef.current !== audio ||
+            (err && (err as { name?: string }).name === 'AbortError')
+          ) {
+            return;
+          }
+          console.warn('Errore riproduzione audio coppa:', err, src);
+          if (allowKnownFallback) {
+            const cleanBase = resolvedAudioCoppa.split('?')[0].split(/[/\\]/).pop() || '';
+            const knownPath = cleanBase ? findKnownPublicAsset(cleanBase) : null;
+            const knownUrl = knownPath ? assetUrl(knownPath) : '';
+            if (knownUrl && knownUrl !== src) {
+              playResolvedUrl(knownUrl, false);
+              return;
+            }
+          }
+          setTrophyAudioPlaying(false);
+          playFallbackVictoryFanfare(sessionId);
+        });
+      };
+
+      const resolved = assetUrl(resolvedAudioCoppa);
+      if (resolved) {
+        playResolvedUrl(resolved, true);
+      } else if (resolvedAudioCoppa.startsWith('idb://')) {
+        import('./lib/idbStore')
+          .then(async ({ getLargeFile, dataURItoBlob }) => {
+            const key = resolvedAudioCoppa.replace('idb://', '').split('?')[0];
+            const stored = await getLargeFile(key);
+            if (trophyAudioSessionIdRef.current !== sessionId) return;
+            if (stored instanceof Blob) {
+              const objUrl = URL.createObjectURL(stored);
+              trophyAudioObjectUrlRef.current = objUrl;
+              playResolvedUrl(objUrl, false);
+            } else if (typeof stored === 'string' && stored.startsWith('data:')) {
+              const objUrl = URL.createObjectURL(dataURItoBlob(stored));
+              trophyAudioObjectUrlRef.current = objUrl;
+              playResolvedUrl(objUrl, false);
+            } else {
+              playFallbackVictoryFanfare(sessionId);
+            }
+          })
+          .catch(() => {
+            playFallbackVictoryFanfare(sessionId);
+          });
+      } else {
+        playFallbackVictoryFanfare(sessionId);
+      }
+    },
+    [interactive, isGamesMode, resolvedAudioCoppa, stopTrophyAudio, stopAllTrophyAudioElements, getGlobalTrophyAudios, playFallbackVictoryFanfare]
+  );
+
+  // Play configured trophy audio (or fallback fanfare) when winner emerges
+  useEffect(() => {
+    if (winningTeamId) {
+      if (prevWinnerRef.current !== winningTeamId) {
+        setDismissTrophy(false);
+      }
+      if (interactive && !isGamesMode) {
+        const lastPlayed = trophyPlayedRef.current;
+        if (
+          !lastPlayed ||
+          lastPlayed.teamId !== winningTeamId ||
+          (resolvedAudioCoppa && lastPlayed.audioUrl !== resolvedAudioCoppa)
+        ) {
+          playTrophyAudio(winningTeamId);
+        }
+      }
+    } else if (prevWinnerRef.current !== null || trophyPlayedRef.current !== null) {
+      trophyPlayedRef.current = null;
+      stopTrophyAudio();
     }
     prevWinnerRef.current = winningTeamId;
-  }, [winningTeamId, interactive]);
+  }, [winningTeamId, interactive, isGamesMode, resolvedAudioCoppa, playTrophyAudio, stopTrophyAudio]);
 
   // Synchronize active team with 3rd place team (fewest points) — SOLO dal Relatore e SOLO prima che la manche sia iniziata
   useEffect(() => {
@@ -2160,9 +2372,14 @@ export default function FinaleSquadre_Board({
             {winningTeamId !== null && (
               <button
                 type="button"
-                onClick={() => setDismissTrophy(false)}
+                onClick={() => {
+                  setDismissTrophy(false);
+                  if (!trophyAudioRef.current || trophyAudioRef.current.paused || trophyAudioRef.current.ended) {
+                    playTrophyAudio(winningTeamId);
+                  }
+                }}
                 className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider text-yellow-300 bg-yellow-500/20 hover:bg-yellow-500/35 border border-yellow-400/50 transition-all cursor-pointer ml-1.5 shadow-sm flex items-center gap-1 animate-pulse"
-                title="Riapri la schermata della coppa per la squadra vincitrice"
+                title="Riapri la schermata della coppa e avvia la musica di vittoria"
               >
                 <span>🏆</span>
                 <span>Coppa</span>
@@ -3221,15 +3438,37 @@ export default function FinaleSquadre_Board({
                   </span>
                 </div>
 
-                {/* Discrete button to minimize/close trophy overlay */}
-                <button
-                  type="button"
-                  onClick={() => setDismissTrophy(true)}
-                  className="mt-6 px-5 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer shadow-lg hover:scale-105"
-                  title="Chiudi per vedere il tabellone completo"
-                >
-                  Chiudi / Mostra Tabellone ✕
-                </button>
+                {/* Discrete controls to replay/stop trophy music or minimize trophy overlay (solo Relatore) */}
+                {!isGamesMode && (
+                  <div className="mt-6 flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (trophyAudioPlaying) {
+                          stopTrophyAudio();
+                        } else {
+                          playTrophyAudio(winningTeamId);
+                        }
+                      }}
+                      className={`px-5 py-2 rounded-xl text-xs font-black uppercase tracking-wider border transition-all cursor-pointer shadow-lg hover:scale-105 ${
+                        trophyAudioPlaying
+                          ? 'bg-red-500/25 hover:bg-red-500/35 text-red-100 border-red-400/40'
+                          : 'bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 border-amber-400/40'
+                      }`}
+                      title={trophyAudioPlaying ? 'Ferma la musica della coppa' : 'Riproduci la musica della coppa'}
+                    >
+                      {trophyAudioPlaying ? '⏸ Ferma Musica' : '🎵 Riproduci Musica'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissTrophy(true)}
+                      className="px-5 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer shadow-lg hover:scale-105"
+                      title="Chiudi per vedere il tabellone completo"
+                    >
+                      Chiudi / Mostra Tabellone ✕
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           );

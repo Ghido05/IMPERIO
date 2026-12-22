@@ -1592,7 +1592,8 @@
     "videoSpiegazione": "",
     "sfondoSpiegazione": "/Icone/sfondi/sfondo_box5_arena_acqua.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box5.mp3",
-    "audioTransizione": "/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3?v=1797282819894"
+    "audioTransizione": "/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3?v=1797282819894",
+    "audioCoppa": "/Audio/strumenti/we are the champions.mp3"
   },
   "punteggi": {
     "sfondo": "/Icone/sfondi/sfondo_generale_torneo.jpg",

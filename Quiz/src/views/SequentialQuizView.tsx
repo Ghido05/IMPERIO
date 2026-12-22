@@ -519,7 +519,8 @@ export function getSlideForBoxQuestion(
         subtitle: (setupState as any).gioco5?.sottotitolo || 'Box 5',
         sfondo: (setupState as any).gioco5?.sfondoGenerale || '/sfondo_finale_acqua.jpg',
         numeroDomande: (setupState as any).gioco5?.numeroDomande || 15,
-        domande: (setupState as any).gioco5?.domande || []
+        domande: (setupState as any).gioco5?.domande || [],
+        audioCoppa: (setupState as any).gioco5?.audioCoppa || ''
       }
     };
   }

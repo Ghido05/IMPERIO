@@ -115,7 +115,7 @@ export default function SlideCanvas({
   const effectiveMaxSetup = useMemo<MaxSetup>(() => {
     if (maxSetup) return maxSetup;
     if (localSetup?.max) return localSetup.max;
-    return { targetBox: 2, targetQuestion: 3, sfondo: '', audio: '' };
+    return { targetBox: 2, targetQuestion: 3, sfondo: '/Icone/sfondi/max_regioni_italia_2052.jpg', audio: '' };
   }, [maxSetup, localSetup]);
 
   const effectiveNadiaQuestion = useMemo<NadiaQuestionItem | null>(() => {

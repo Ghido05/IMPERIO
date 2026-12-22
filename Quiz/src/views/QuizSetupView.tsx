@@ -704,7 +704,7 @@ export function createDefaultMaxSetup(): MaxSetup {
   return {
     targetBox: 2,
     targetQuestion: 3,
-    sfondo: '',
+    sfondo: '/Icone/sfondi/max_regioni_italia_2052.jpg',
     audio: '',
   };
 }

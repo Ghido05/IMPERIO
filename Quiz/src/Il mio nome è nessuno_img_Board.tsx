@@ -123,6 +123,7 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
   };
 
   const handleManualBook = (teamNum: number) => {
+    if (step >= MAX_STEP || isAutoAdvancing) return;
     if (assignedTeam !== null || bookedTeam !== null) return;
     if ((excludedTeams || []).includes(teamNum)) return;
     stopCurrentAudio();
@@ -300,12 +301,23 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
     }
   }, [canPlayAudio]);
 
-  // Quando una squadra si prenota (via buzzer fisico o tastiera), ferma subito l'audio in riproduzione
+  // Quando una squadra si prenota (via buzzer fisico o tastiera) prima della soluzione, ferma subito l'audio in riproduzione
   useEffect(() => {
-    if (bookedTeam !== null) {
+    if (bookedTeam !== null && step < MAX_STEP && !isAutoAdvancing) {
       stopCurrentAudio();
     }
-  }, [bookedTeam, stopCurrentAudio]);
+  }, [bookedTeam, step, isAutoAdvancing, stopCurrentAudio]);
+
+  // Salvaguardia anti-race: a soluzione già svelata (o in svelamento automatico) senza squadra assegnata,
+  // annulla eventuali prenotazioni tardive così non si ferma l'audio soluzione né compare "0 pt"
+  useEffect(() => {
+    if (isPresenterMode && interactive && (step >= MAX_STEP || isAutoAdvancing) && bookedTeam !== null && assignedTeam === null) {
+      setBookedTeam(null);
+      if (lockedStep !== null && lockedStep >= MAX_STEP) {
+        setLockedStep(null);
+      }
+    }
+  }, [isPresenterMode, interactive, step, isAutoAdvancing, bookedTeam, assignedTeam, lockedStep, setBookedTeam, setLockedStep]);
 
   // Cleanup dell'audio all'unmount
   useEffect(() => {
@@ -344,8 +356,8 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
         }
       }
 
-      // Tasti 1, 2, 3: prenotazione manuale squadra (se non esclusa, non già assegnata né prenotata)
-      if (['1', '2', '3'].includes(e.key) && assignedTeam === null && bookedTeam === null) {
+      // Tasti 1, 2, 3: prenotazione manuale squadra (se non esclusa, non già assegnata né prenotata e soluzione non ancora svelata)
+      if (['1', '2', '3'].includes(e.key) && step < MAX_STEP && !isAutoAdvancing && assignedTeam === null && bookedTeam === null) {
         const teamNum = parseInt(e.key, 10);
         if (!(excludedTeams || []).includes(teamNum)) {
           e.preventDefault();
@@ -374,7 +386,7 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
       } else if (e.key.toLowerCase() === 's' || e.key === 'Enter') {
         if (step < MAX_STEP) {
           setIsAutoAdvancing(true);
-          if (lockedStep === null) {
+          if (lockedStep === null && (bookedTeam !== null || assignedTeam !== null)) {
             setLockedStep(step);
           }
         }
@@ -575,7 +587,7 @@ const GameBoard = ({ interactive = true, revealAll = false, isPresenter = false 
         </div>
 
         {/* Box dei Punteggi (Sotto gli indizi) */}
-        {(step < MAX_STEP || lockedStep !== null) && (
+        {(step < MAX_STEP || (lockedStep !== null && assignedTeam !== null)) && (
           <div className="absolute left-[45%] top-[75%] w-[51%] h-[18%] flex flex-col items-center justify-center gap-2">
             <div className={`px-6 py-2 rounded-2xl backdrop-blur-md flex flex-col items-center min-w-[280px] transition-all duration-500 border ${
               lockedStep !== null 

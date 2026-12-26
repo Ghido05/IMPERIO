@@ -25,8 +25,6 @@ interface SlideCanvasProps {
   nadiaActiveOverride?: boolean;
   maxSetup?: MaxSetup;
   maxActiveOverride?: boolean;
-  maxAudioPlaying?: boolean;
-  onToggleMaxAudio?: () => void;
   teamNames?: string[];
   isPresenter?: boolean;
   onNadiaOptionClick?: (origIdx: number, isCorrect: boolean) => void;
@@ -44,8 +42,6 @@ export default function SlideCanvas({
   nadiaActiveOverride,
   maxSetup,
   maxActiveOverride,
-  maxAudioPlaying = false,
-  onToggleMaxAudio,
   teamNames,
   isPresenter = false,
   onNadiaOptionClick,
@@ -209,8 +205,6 @@ export default function SlideCanvas({
             maxSetup={effectiveMaxSetup}
             isPresenter={isPresenter}
             interactive={interactive}
-            audioPlaying={maxAudioPlaying}
-            onToggleAudio={onToggleMaxAudio}
           />
         )}
         {shouldShowNadia && (

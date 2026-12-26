@@ -478,7 +478,7 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
       const isBox2Turn = !nadiaActive && activeBox === 2 && activeQuestion >= 1 && box2ActiveTeamIdx === i;
       const isBox3Turn = !nadiaActive && activeBox === 3 && activeQuestion >= 1 && passwordActiveTeamIdx === i;
       const isBox5Booked =
-        !nadiaActive && activeBox === 5 && activeQuestion >= 1 && finaleBookedTeam !== null && finaleBookedTeam - 1 === i;
+        !nadiaActive && activeBox === 5 && activeQuestion === 1 && finaleBookedTeam !== null && finaleBookedTeam - 1 === i;
 
       const isBooked = isNadiaBooked || isBox1Booked || isBox5Booked;
       const isTurn = isBox2Turn || isBox3Turn;
@@ -561,7 +561,7 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
     } else if (activeBox === 4) {
       qLabel = `Frase ${activePhraseIndex + 1}`;
     } else if (activeBox === 5) {
-      qLabel = 'Scontro Finale — Bonus Attivi';
+      qLabel = activeQuestion === 2 ? 'Titoli di Coda' : 'Scontro Finale — Bonus Attivi';
     }
 
     return {

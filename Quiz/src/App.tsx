@@ -42,7 +42,8 @@ export type SlideType =
   | 'spiegazione_box5'
   | 'presentazione_squadre'
   | 'prova_pulsantiera'
-  | 'introduzione_nadia';
+  | 'introduzione_nadia'
+  | 'titoli_coda';
 
 export interface Slide {
   id: string;

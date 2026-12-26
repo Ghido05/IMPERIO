@@ -20,6 +20,10 @@ const STOCK_AUDIO_FILES = [
   { name: '💣 Esplosione Bomba (SFX)', path: '/Audio/Effetti sonori/esplosione_bomba.mp3' },
   { name: '🔔 Gong Timer (SFX)', path: '/Audio/Effetti sonori/gong_timer.mp3' },
   { name: '⏱️ Ticchettio Orologio (SFX)', path: '/Audio/Effetti sonori/ticchettio_timer.mp3' },
+  { name: '🥁 Rullo di tamburi (SFX)', path: '/Audio/Effetti sonori/Rullo di tamburi.mp3' },
+  { name: '👏 Applausi (SFX)', path: '/Audio/Effetti sonori/Applausi.mp3' },
+  { name: '🗣️ A PAOLO (SFX)', path: '/Audio/Effetti sonori/A PAOLO.mp3' },
+  { name: '🎺 Trombe Max', path: '/Audio/stacchetto/Trombe Max.mp3' },
   { name: 'Nadia Sigla Lunga', path: '/Audio/stacchetto/0_MilleeunaNadia_versionelunga.mp3' },
   { name: 'Mi Mi Mi (Serebro)', path: '/Audio/stacchetto/Serebro - Mi Mi Mi (official video)_[cut_16sec].mp3' },
   { name: 'Samba du Brasil', path: '/Audio/stacchetto/2_2_SambaduBrasil.mp3' },
@@ -35,6 +39,20 @@ const STOCK_AUDIO_FILES = [
 ];
 
 const EMOJI_PALETTE = ['🎺', '👏', '🥁', '💥', '🚨', '📉', '💿', '🔔', '🏆', '⚡', '❓', '💣', '🎉', '🔊', '🎸', '👑', '🛑', '🎯', '🔥', '✨'];
+
+const graphemeSegmenter =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
+function limitIconGraphemes(value: string, maxGraphemes = 2): string {
+  if (!value) return '';
+  if (graphemeSegmenter) {
+    const segments = Array.from(graphemeSegmenter.segment(value), (s) => s.segment);
+    return segments.slice(0, maxGraphemes).join('');
+  }
+  return value;
+}
 
 interface DjLaunchpadPanelProps {
   className?: string;
@@ -520,10 +538,20 @@ export default function DjLaunchpadPanel({
                   <div className="flex items-center gap-1.5">
                     <input
                       type="text"
-                      maxLength={2}
                       value={selectedPad.icon}
-                      onChange={(e) => updatePad(selectedPadId, (p) => ({ ...p, icon: e.target.value }))}
-                      className="w-10 px-1 py-1.5 rounded-lg bg-black/50 border border-white/15 text-sm text-center font-bold text-white focus:outline-none focus:border-cyan-400"
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const isComposing = Boolean((e.nativeEvent as InputEvent)?.isComposing);
+                        const nextIcon = isComposing ? raw : limitIconGraphemes(raw, 2);
+                        updatePad(selectedPadId, (p) => ({ ...p, icon: nextIcon }));
+                      }}
+                      onCompositionEnd={(e) => {
+                        const nextIcon = limitIconGraphemes(e.currentTarget.value, 2);
+                        updatePad(selectedPadId, (p) => ({ ...p, icon: nextIcon }));
+                      }}
+                      title="Inserisci qualsiasi emoji (anche con tonalità pelle e varianti dal tasto fn / 🌐 del Mac)"
+                      className="w-14 px-1.5 py-1.5 rounded-lg bg-black/50 border border-white/15 text-base text-center font-bold text-white focus:outline-none focus:border-cyan-400"
                     />
                     <div className="flex gap-0.5 overflow-x-auto py-0.5 max-w-[120px]">
                       {EMOJI_PALETTE.slice(0, 5).map((em) => (

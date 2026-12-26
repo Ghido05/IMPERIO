@@ -323,6 +323,7 @@ const GameBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPresen
   };
 
   const handleManualBook = (teamNum: number) => {
+    if (step >= 10 || isAutoAdvancing) return;
     if (assignedTeam !== null || bookedTeam !== null) return;
     if ((excludedTeams || []).includes(teamNum)) return;
     stopCurrentAudio();
@@ -345,12 +346,23 @@ const GameBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPresen
     sendSerialReset();
   };
 
-  // Quando una squadra si prenota (via buzzer fisico o tastiera), ferma subito l'audio in riproduzione
+  // Quando una squadra si prenota (via buzzer fisico o tastiera) prima della soluzione, ferma subito l'audio in riproduzione
   useEffect(() => {
-    if (bookedTeam !== null) {
+    if (bookedTeam !== null && step < 10 && !isAutoAdvancing) {
       stopCurrentAudio();
     }
-  }, [bookedTeam, stopCurrentAudio]);
+  }, [bookedTeam, step, isAutoAdvancing, stopCurrentAudio]);
+
+  // Salvaguardia anti-race: a soluzione già svelata (o in svelamento automatico) senza squadra assegnata,
+  // annulla eventuali prenotazioni tardive così non si ferma la canzone soluzione né compare "0 pt"
+  useEffect(() => {
+    if (isPresenterMode && interactive && (step >= 10 || isAutoAdvancing) && bookedTeam !== null && assignedTeam === null) {
+      setBookedTeam(null);
+      if (lockedStep !== null && lockedStep >= 10) {
+        setLockedStep(null);
+      }
+    }
+  }, [isPresenterMode, interactive, step, isAutoAdvancing, bookedTeam, assignedTeam, lockedStep, setBookedTeam, setLockedStep]);
 
   // Cleanup dell'audio all'unmount del componente
   useEffect(() => {
@@ -511,8 +523,8 @@ const GameBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPresen
         }
       }
 
-      // Tasti 1, 2, 3: prenotazione manuale squadra (se non esclusa, non già assegnata né prenotata)
-      if (['1', '2', '3'].includes(e.key) && assignedTeam === null && bookedTeam === null) {
+      // Tasti 1, 2, 3: prenotazione manuale squadra (se non esclusa, non già assegnata né prenotata e soluzione non ancora svelata)
+      if (['1', '2', '3'].includes(e.key) && step < 10 && !isAutoAdvancing && assignedTeam === null && bookedTeam === null) {
         const teamNum = parseInt(e.key, 10);
         if (!(excludedTeams || []).includes(teamNum)) {
           e.preventDefault();
@@ -571,10 +583,10 @@ const GameBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPresen
           return prev;
         });
       } else if (e.key === 'Enter' || e.key.toLowerCase() === 's') {
-        // Avvia la sequenza di rivelazione rapida fino alla fine e congela il punteggio
+        // Avvia la sequenza di rivelazione rapida fino alla fine
         if (step < 10) {
           setIsAutoAdvancing(true);
-          if (lockedStep === null) {
+          if (lockedStep === null && (bookedTeam !== null || assignedTeam !== null)) {
             setLockedStep(step);
           }
         }
@@ -744,7 +756,7 @@ const GameBoard: React.FC<{ interactive?: boolean; revealAll?: boolean; isPresen
         <Solution isVisible={revealAll || step === 10} revealAll={revealAll} />
 
         {/* Box dei Punteggi Centrale Sotto il Pentagramma */}
-        {(step < 10 || lockedStep !== null) && (
+        {(step < 10 || (lockedStep !== null && assignedTeam !== null)) && (
           <div className="absolute bottom-[-24%] left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-3">
             <div className={`px-8 py-3 rounded-2xl backdrop-blur-md flex flex-col items-center min-w-[280px] transition-all duration-500 border ${
               lockedStep !== null 

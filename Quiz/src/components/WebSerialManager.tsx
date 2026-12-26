@@ -13,6 +13,8 @@ import {
   startBuzzerFastPolling,
   stopBuzzerFastPolling,
   isBuzzerPollingActive,
+  isBox1QuestionSlide,
+  isBox1SolutionLockedInStorage,
   type BookingTeam
 } from '../lib/webSerial';
 import { playTeamBookingSound } from '../lib/teamBookingSound';
@@ -32,6 +34,8 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
   const [customIp, setCustomIp] = useState(getBuzzerIp());
   const [assignedTeam, setAssignedTeam] = useState<string | null>(null);
   const [bookedTeam, setBookedTeam] = useState<string | null>(null);
+  const [box1SolutionLocked, setBox1SolutionLocked] = useState<boolean>(false);
+  const prevSlideIdRef = useRef<string>(activeSlideId);
   const [teamNames, setTeamNames] = useState<string[]>(['Squadra Rossa', 'Squadra Blu', 'Squadra Verde']);
   const [isUnlocking, setIsUnlocking] = useState(false);
 
@@ -166,6 +170,12 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
       return false;
     }
 
+    const isBox1Question = isBox1QuestionSlide(activeSlideId, activeSlideType);
+    if (isBox1Question && isBox1SolutionLockedInStorage(activeSlideId, activeSlideType)) {
+      console.log(`[WebSerialManager] Soluzione già svelata/in corso per ${activeSlideId}: buzz rifiutato`);
+      return false;
+    }
+
     const isTestSlide = activeSlideId === 'box0_pulsantiera' || activeSlideType === 'prova_pulsantiera';
 
     // Solo il primo a prenotarsi vince il turno (se non già prenotato o con punti assegnati), a meno che non siamo in modalità collaudo
@@ -237,12 +247,16 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
     const hasNadiaBooking = (nadiaBooked !== null && nadiaBooked !== 'null' && nadiaBooked !== '') ||
                             (nadiaAssigned !== null && nadiaAssigned !== 'null' && nadiaAssigned !== '');
 
+    const isBox1Question = isBox1QuestionSlide(activeSlideId, activeSlideType);
+    const isBox1Locked =
+      !isNadiaActive &&
+      isBox1Question &&
+      (box1SolutionLocked || isBox1SolutionLockedInStorage(activeSlideId, activeSlideType));
+
     // Identifica se la slide corrente supporta prenotazioni buzzer
     const isPrenotazioneGame = 
       isNadiaActive ||
-      activeSlideType === 'img' || 
-      activeSlideType === 'music' || 
-      activeSlideId.startsWith('box1_') || 
+      isBox1Question || 
       activeSlideType === 'finale_squadre' ||
       activeSlideId === 'finale_squadre' ||
       activeSlideType === 'prova_pulsantiera' ||
@@ -254,7 +268,8 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
       ? hasNadiaBooking 
       : isTestSlide
       ? false // In modalità collaudo hardware, mantiene il polling attivo per collaudare tutte le pulsantiere
-      : ((bookedTeam !== null && bookedTeam !== 'null' && bookedTeam !== '') ||
+      : (isBox1Locked ||
+         (bookedTeam !== null && bookedTeam !== 'null' && bookedTeam !== '') ||
          (assignedTeam !== null && assignedTeam !== 'null' && assignedTeam !== ''));
 
     // Se il quiz è pronto: gioco abilitato, hardware non in pausa, nessuna prenotazione attiva
@@ -267,13 +282,16 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
     return () => {
       stopBuzzerFastPolling();
     };
-  }, [activeSlideId, activeSlideType, bookedTeam, assignedTeam, isPaused, handleBookingEvent]);
+  }, [activeSlideId, activeSlideType, bookedTeam, assignedTeam, box1SolutionLocked, isPaused, handleBookingEvent]);
 
-  // 5. Monitoraggio continuo di reset prenotazione per inviare /sblocca
+  // 5. Monitoraggio continuo di reset prenotazione e stato soluzione per inviare /sblocca
   useEffect(() => {
     if (!activeSlideId) return;
 
-    const checkResets = () => {
+    const slideChanged = prevSlideIdRef.current !== activeSlideId;
+    prevSlideIdRef.current = activeSlideId;
+
+    const checkResets = (isInitialSlideSync = false) => {
       const isNadiaActive = localStorage.getItem('playstate_nadia_active') === 'true';
       const bookedKey = isNadiaActive ? 'playstate_nadia_booked_team' : `playstate_${activeSlideId}_booked_team`;
       const assignedKey = isNadiaActive ? 'playstate_nadia_assigned_team' : `playstate_${activeSlideId}_assigned_team`;
@@ -283,25 +301,32 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
       
       if (currentBooked === 'null' || currentBooked === '') currentBooked = null;
       if (currentAssigned === 'null' || currentAssigned === '') currentAssigned = null;
+
+      const isBox1Question = isBox1QuestionSlide(activeSlideId, activeSlideType);
+      const currentBox1Locked =
+        !isNadiaActive &&
+        isBox1Question &&
+        isBox1SolutionLockedInStorage(activeSlideId, activeSlideType);
       
       const hadBooking = (bookedTeam !== null && bookedTeam !== 'null' && bookedTeam !== '') || 
                          (assignedTeam !== null && assignedTeam !== 'null' && assignedTeam !== '');
       const hasBooking = currentBooked !== null || currentAssigned !== null;
-      
-      // Se avevamo una prenotazione e ora viene rimossa (diventa null), sblocchiamo la pulsantiera fisica
-      if (hadBooking && !hasBooking) {
-        console.log('[WebSerialManager] Prenotazione azzerata: invio sblocco hardware e riarmo polling');
-        sendSerialReset();
-        const isPrenotazioneGame = 
-          isNadiaActive ||
-          activeSlideType === 'img' || 
-          activeSlideType === 'music' || 
-          activeSlideId.startsWith('box1_') || 
-          activeSlideType === 'finale_squadre' ||
-          activeSlideId === 'finale_squadre' ||
-          activeSlideType === 'prova_pulsantiera' ||
-          activeSlideId === 'box0_pulsantiera';
 
+      const isPrenotazioneGame = 
+        isNadiaActive ||
+        isBox1Question || 
+        activeSlideType === 'finale_squadre' ||
+        activeSlideId === 'finale_squadre' ||
+        activeSlideType === 'prova_pulsantiera' ||
+        activeSlideId === 'box0_pulsantiera';
+      
+      // Se avevamo una prenotazione e ora viene rimossa (diventa null), oppure torniamo indietro dallo step soluzione sulla stessa slide
+      const unlockedFromBooking = hadBooking && !hasBooking && !currentBox1Locked;
+      const unlockedFromSolution = !isInitialSlideSync && !hasBooking && box1SolutionLocked && !currentBox1Locked;
+
+      if (unlockedFromBooking || unlockedFromSolution) {
+        console.log('[WebSerialManager] Pulsantiera riattivata: invio sblocco hardware e riarmo polling');
+        sendSerialReset();
         if (isPrenotazioneGame && !isPaused) {
           startBuzzerFastPolling(handleBookingEvent, 120);
         }
@@ -309,19 +334,25 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
       
       setBookedTeam(currentBooked);
       setAssignedTeam(currentAssigned);
+      setBox1SolutionLocked(currentBox1Locked);
     };
 
-    checkResets();
+    checkResets(slideChanged);
+
+    const stepKey = `playstate_${activeSlideId}_step`;
+    const autoKey = `playstate_${activeSlideId}_auto`;
 
     const handleStorage = (e: StorageEvent) => {
       if (
         e.key === `playstate_${activeSlideId}_booked_team` || 
         e.key === `playstate_${activeSlideId}_assigned_team` ||
+        e.key === stepKey ||
+        e.key === autoKey ||
         e.key === 'playstate_nadia_booked_team' ||
         e.key === 'playstate_nadia_assigned_team' ||
         e.key === 'playstate_nadia_active'
       ) {
-        checkResets();
+        checkResets(false);
       }
     };
 
@@ -329,11 +360,13 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
       if (
         e.detail?.key === `playstate_${activeSlideId}_booked_team` || 
         e.detail?.key === `playstate_${activeSlideId}_assigned_team` ||
+        e.detail?.key === stepKey ||
+        e.detail?.key === autoKey ||
         e.detail?.key === 'playstate_nadia_booked_team' ||
         e.detail?.key === 'playstate_nadia_assigned_team' ||
         e.detail?.key === 'playstate_nadia_active'
       ) {
-        checkResets();
+        checkResets(false);
       }
     };
 
@@ -344,7 +377,7 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('local-storage-update', handleLocalUpdate);
     };
-  }, [activeSlideId, bookedTeam, assignedTeam]);
+  }, [activeSlideId, activeSlideType, bookedTeam, assignedTeam, box1SolutionLocked, isPaused, handleBookingEvent]);
 
   // Cleanup timer feedback on unmount
   useEffect(() => {
@@ -372,7 +405,7 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
         ? ['playstate_nadia_booked_team', bookedKey]
         : [bookedKey];
 
-      const isBox1Game = activeSlideType === 'music' || activeSlideType === 'img' || activeSlideId.startsWith('box1_');
+      const isBox1Game = isBox1QuestionSlide(activeSlideId, activeSlideType);
       if (!isNadiaActive && isBox1Game && !hasAssigned) {
         const isAuto = localStorage.getItem(`playstate_${activeSlideId}_auto`) === 'true';
         const currentStep = parseInt(localStorage.getItem(`playstate_${activeSlideId}_step`) || '0', 10);
@@ -402,17 +435,21 @@ export default function WebSerialManager({ activeSlideId, activeSlideType }: Web
     setIsUnlocking(false);
 
     const isNadiaActive = localStorage.getItem('playstate_nadia_active') === 'true';
+    const isBox1Question = isBox1QuestionSlide(activeSlideId, activeSlideType);
+    const isBox1Locked =
+      !isNadiaActive &&
+      isBox1Question &&
+      isBox1SolutionLockedInStorage(activeSlideId, activeSlideType);
+
     const isPrenotazioneGame = 
       isNadiaActive ||
-      activeSlideType === 'img' || 
-      activeSlideType === 'music' || 
-      activeSlideId.startsWith('box1_') || 
+      isBox1Question || 
       activeSlideType === 'finale_squadre' ||
       activeSlideId === 'finale_squadre' ||
       activeSlideType === 'prova_pulsantiera' ||
       activeSlideId === 'box0_pulsantiera';
 
-    if (isPrenotazioneGame && !isPaused) {
+    if (isPrenotazioneGame && !isBox1Locked && !isPaused) {
       startBuzzerFastPolling(handleBookingEvent, 120);
     }
   };

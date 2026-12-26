@@ -691,6 +691,8 @@ export default function PresenterView() {
     switch (slide.type) {
       case 'finale_squadre':
         return "Box 5 — Finale Squadre";
+      case 'titoli_coda':
+        return "Box 5 — Titoli di Coda";
       case 'gioco_frase_tempo':
         return "Box 4 — Frase Tempo";
       case 'password_squadre':
@@ -719,6 +721,8 @@ export default function PresenterView() {
     switch (slide.type) {
       case 'finale_squadre':
         return "Finale a squadre con dado, eliminazioni e domande";
+      case 'titoli_coda':
+        return "Titoli di coda cinematografici con lista collaboratori";
       case 'gioco_frase_tempo':
         return "Indovina la frase nascosta entro 30 secondi";
       case 'password_squadre':
@@ -746,6 +750,8 @@ export default function PresenterView() {
     switch (slide.type) {
       case 'finale_squadre':
         return "B5 - Finale Squadre";
+      case 'titoli_coda':
+        return "B5 - Titoli di Coda";
       case 'gioco_frase_tempo':
         return "B4 - Frase Tempo";
       case 'password_squadre':

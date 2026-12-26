@@ -56,6 +56,10 @@ export const KNOWN_PUBLIC_ASSETS: Record<string, string> = {
   'esplosione_bomba.mp3': '/Audio/Effetti sonori/esplosione_bomba.mp3',
   'gong_timer.mp3': '/Audio/Effetti sonori/gong_timer.mp3',
   'ticchettio_timer.mp3': '/Audio/Effetti sonori/ticchettio_timer.mp3',
+  'Rullo di tamburi.mp3': '/Audio/Effetti sonori/Rullo di tamburi.mp3',
+  'Applausi.mp3': '/Audio/Effetti sonori/Applausi.mp3',
+  'A PAOLO.mp3': '/Audio/Effetti sonori/A PAOLO.mp3',
+  'Trombe Max.mp3': '/Audio/stacchetto/Trombe Max.mp3',
   // Audio Spiegazione Box 0 - 4 (nella cartella Spiegazioni)
   'spiegazione_fasi_audio.mp3': '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3',
   '#4 Spiegazione.mp3': '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3',

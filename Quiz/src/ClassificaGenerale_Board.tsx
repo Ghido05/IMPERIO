@@ -699,7 +699,7 @@ const ClassificaGenerale_Board: React.FC = () => {
             const isBox1Excluded = !nadiaActive && activeBox === 1 && (box1ExcludedTeams || []).includes(teamNum);
             const isBox1Winner = !nadiaActive && activeBox === 1 && box1AssignedTeam !== null && (box1AssignedTeam - 1) === i;
 
-            const isBox5Booked = !nadiaActive && activeBox === 5 && activeQuestion >= 1 && finaleBookedTeam !== null && (finaleBookedTeam - 1) === i;
+            const isBox5Booked = !nadiaActive && activeBox === 5 && activeQuestion === 1 && finaleBookedTeam !== null && (finaleBookedTeam - 1) === i;
 
             const isExcluded = isNadiaExcluded || isBox1Excluded;
             const isWinner = isNadiaWinner || isBox1Winner;

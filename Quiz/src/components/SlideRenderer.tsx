@@ -21,6 +21,7 @@ import SpiegazioneBox5Board from '../SpiegazioneBox5Board';
 import PresentazioneSquadreBoard from '../PresentazioneSquadreBoard';
 import ProvaPulsantieraBoard from '../ProvaPulsantieraBoard';
 import IntroduzioneNadiaBoard from '../IntroduzioneNadiaBoard';
+import TitoliDiCodaBoard from '../TitoliDiCodaBoard';
 
 interface SlideRendererProps {
   type: SlideType;
@@ -55,6 +56,7 @@ export default function SlideRenderer({ type, interactive = true, revealAll = fa
       {type === 'presentazione_squadre' && <PresentazioneSquadreBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
       {type === 'prova_pulsantiera' && <ProvaPulsantieraBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
       {type === 'introduzione_nadia' && <IntroduzioneNadiaBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
+      {type === 'titoli_coda' && <TitoliDiCodaBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
     </>
   );
 }

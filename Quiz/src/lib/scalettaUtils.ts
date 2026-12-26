@@ -911,6 +911,20 @@ export function buildScaletta(
       sourceLabel: 'Stima premiazione (3:00)',
     });
 
+    pushItem(items, {
+      id: 'box5_titoli_coda',
+      boxNum: 5,
+      icon: '🎬',
+      title: 'Titoli di Coda',
+      subtitle:
+        state.gioco5?.titoliDiCoda?.modalita === 'video'
+          ? 'Video titoli di coda personalizzato'
+          : 'Titoli di coda automatici dal Setup',
+      durationSec: 60,
+      sourceKind: 'estimate',
+      sourceLabel: 'Stima titoli di coda (1:00)',
+    });
+
     sections.push({
       id: 'section_box5',
       boxNum: 5,
@@ -1126,7 +1140,10 @@ export function resolveCurrentScalettaItemId(params: {
   }
 
   if (activeBox === 5) {
-    if (activeQuestion >= 1 && hasId('box5_domande_finale')) {
+    if (activeQuestion === 2 && hasId('box5_titoli_coda')) {
+      return 'box5_titoli_coda';
+    }
+    if (activeQuestion === 1 && hasId('box5_domande_finale')) {
       return 'box5_domande_finale';
     }
     if (hasId('box5_spiegazione')) return 'box5_spiegazione';

@@ -139,6 +139,25 @@ export interface Gioco5DomandaItem {
   risposta: string;
 }
 
+export interface TitoliDiCodaSection {
+  id: string;
+  ruolo: string;
+  nomi: string; // Un nome per riga
+}
+
+export interface TitoliDiCodaSetup {
+  modalita: 'auto' | 'video';
+  videoUrl?: string;
+  titolo?: string;
+  sottotitolo?: string;
+  sfondo?: string; // Vuoto = sfondo nero cinematografico
+  oscuramentoSfondo?: number; // 0..92%
+  audioUrl?: string;
+  velocita?: 'lenta' | 'normale' | 'veloce';
+  fraseFinale?: string;
+  sezioni: TitoliDiCodaSection[];
+}
+
 export interface Gioco5Setup {
   titolo: string;
   sottotitolo?: string;
@@ -151,6 +170,7 @@ export interface Gioco5Setup {
   audioSpiegazione?: string;
   audioTransizione?: string;
   audioCoppa?: string;
+  titoliDiCoda?: TitoliDiCodaSetup;
 }
 
 export interface BoxGenericSetup {
@@ -229,7 +249,7 @@ export interface MaxSetup {
   targetBox: number; // 1..5 (default: 2)
   targetQuestion: number; // numero domanda o frase nel box (default: 3)
   sfondo: string; // Immagine di sfondo mostrata a schermo intero
-  audio: string; // Audio avviabile col tasto Play nell'angolo (solo Relatore)
+  audio: string; // Audio avviato automaticamente all'apertura del box Max
 }
 
 export interface QuizSetupState {
@@ -577,6 +597,54 @@ function normalizeGioco4(raw: any, def: Gioco4Setup): Gioco4Setup {
   };
 }
 
+export function createDefaultTitoliDiCodaSetup(): TitoliDiCodaSetup {
+  return {
+    modalita: 'auto',
+    videoUrl: '',
+    titolo: 'IMPERIO VIII',
+    sottotitolo: 'TITOLI DI CODA',
+    sfondo: '',
+    oscuramentoSfondo: 60,
+    audioUrl: '',
+    velocita: 'normale',
+    fraseFinale: 'GRAZIE A TUTTI PER AVER PARTECIPATO!',
+    sezioni: [
+      { id: 'tc_1', ruolo: 'IDEAZIONE & REGIA', nomi: '' },
+      { id: 'tc_2', ruolo: 'CONDUZIONE', nomi: '' },
+      { id: 'tc_3', ruolo: 'AUTORI & DOMANDE', nomi: '' },
+      { id: 'tc_4', ruolo: 'RINGRAZIAMENTI SPECIALI', nomi: '' },
+    ],
+  };
+}
+
+export function normalizeTitoliDiCoda(raw: any, def: TitoliDiCodaSetup): TitoliDiCodaSetup {
+  if (!raw || typeof raw !== 'object') return def;
+  const rawSezioni = Array.isArray(raw.sezioni)
+    ? raw.sezioni
+        .filter((s: any) => s && typeof s === 'object')
+        .map((s: any, idx: number) => ({
+          id: typeof s.id === 'string' && s.id.trim() ? s.id : `tc_${idx + 1}`,
+          ruolo: typeof s.ruolo === 'string' ? s.ruolo : '',
+          nomi: typeof s.nomi === 'string' ? s.nomi : '',
+        }))
+    : def.sezioni;
+
+  const parsedOsc = Number(raw.oscuramentoSfondo);
+
+  return {
+    modalita: raw.modalita === 'video' ? 'video' : 'auto',
+    videoUrl: typeof raw.videoUrl === 'string' ? raw.videoUrl : (def.videoUrl || ''),
+    titolo: typeof raw.titolo === 'string' ? raw.titolo : (def.titolo || 'IMPERIO VIII'),
+    sottotitolo: typeof raw.sottotitolo === 'string' ? raw.sottotitolo : (def.sottotitolo || 'TITOLI DI CODA'),
+    sfondo: typeof raw.sfondo === 'string' ? raw.sfondo : '',
+    oscuramentoSfondo: Number.isFinite(parsedOsc) ? Math.max(0, Math.min(92, parsedOsc)) : (def.oscuramentoSfondo ?? 60),
+    audioUrl: typeof raw.audioUrl === 'string' ? raw.audioUrl : '',
+    velocita: raw.velocita === 'lenta' || raw.velocita === 'veloce' ? raw.velocita : 'normale',
+    fraseFinale: typeof raw.fraseFinale === 'string' ? raw.fraseFinale : (def.fraseFinale || ''),
+    sezioni: rawSezioni,
+  };
+}
+
 function normalizeGioco5(raw: any, def: Gioco5Setup): Gioco5Setup {
   if (!raw) return def;
   const rawDomande = Array.isArray(raw.domande) ? raw.domande : [];
@@ -608,6 +676,7 @@ function normalizeGioco5(raw: any, def: Gioco5Setup): Gioco5Setup {
     audioSpiegazione: raw.audioSpiegazione || '',
     audioTransizione: raw.audioTransizione || def.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO,
     audioCoppa: raw.audioCoppa !== undefined ? raw.audioCoppa : (def.audioCoppa || ''),
+    titoliDiCoda: normalizeTitoliDiCoda(raw.titoliDiCoda, def.titoliDiCoda || createDefaultTitoliDiCodaSetup()),
   };
 }
 
@@ -855,6 +924,7 @@ export function getDefaultSetupState(): QuizSetupState {
         risposta: '',
       })),
       notePresentatore: '',
+      titoliDiCoda: createDefaultTitoliDiCodaSetup(),
     },
     punteggi: {
       sfondo: '/Icone/sfondi/sfondo_generale_torneo.jpg',
@@ -1400,6 +1470,34 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       </button>
     );
   };
+
+  // Sottosezioni riducibili dentro BOX 5 (Elenco Domande Finale e Titoli di Coda)
+  const [box5DomandeCollapsed, setBox5DomandeCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('imperio_setup_box5_domande_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [box5TitoliCodaCollapsed, setBox5TitoliCodaCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('imperio_setup_box5_titoli_coda_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('imperio_setup_box5_domande_collapsed', String(box5DomandeCollapsed));
+    } catch {}
+  }, [box5DomandeCollapsed]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('imperio_setup_box5_titoli_coda_collapsed', String(box5TitoliCodaCollapsed));
+    } catch {}
+  }, [box5TitoliCodaCollapsed]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -2476,6 +2574,18 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     setState((prev) => ({
       ...prev,
       max: updater(prev.max || createDefaultMaxSetup()),
+    }));
+  };
+
+  // Titoli di Coda (Box 5 #2) getters & setters
+  const titoliDiCodaData = state.gioco5?.titoliDiCoda || createDefaultTitoliDiCodaSetup();
+  const updateTitoliDiCoda = (updater: (prev: TitoliDiCodaSetup) => TitoliDiCodaSetup) => {
+    setState((prev) => ({
+      ...prev,
+      gioco5: {
+        ...prev.gioco5,
+        titoliDiCoda: updater(prev.gioco5?.titoliDiCoda || createDefaultTitoliDiCodaSetup()),
+      },
     }));
   };
 
@@ -3624,7 +3734,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   Max
                 </h3>
                 <p className="text-xs text-cyan-200/70">
-                  Schermata dedicata con immagine di sfondo e audio avviabile dal relatore (tasto Play nascosto al pubblico)
+                  Schermata dedicata con immagine di sfondo e audio che parte in automatico all&apos;apertura del box Max
                 </p>
               </div>
             </div>
@@ -3765,9 +3875,9 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <span>🎵 Audio (Tasto Play)</span>
+                    <span>🎵 Audio (Avvio Automatico)</span>
                   </label>
-                  <span className="text-[10px] text-white/40">Tasto Play visibile solo al relatore</span>
+                  <span className="text-[10px] text-white/40">Parte in automatico all&apos;apertura di Max</span>
                 </div>
                 <div className="flex items-center gap-2 bg-[#161e30] p-2 rounded-lg border border-white/10">
                   {maxData.audio?.startsWith('data:') || maxData.audio?.startsWith('idb://') ? (
@@ -9108,11 +9218,17 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             </div>
 
             {/* Tabella Domande Finale (Presente, Passato, Futuro) */}
-            <div className="bg-white/5 p-4 rounded-xl border border-white/5 space-y-4">
-              <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className={`bg-white/5 rounded-xl border border-white/5 transition-all ${box5DomandeCollapsed ? 'px-4 py-3' : 'p-4 space-y-4'}`}>
+              <div
+                onClick={() => setBox5DomandeCollapsed((prev) => !prev)}
+                className="flex items-center justify-between flex-wrap gap-2 cursor-pointer select-none"
+              >
                 <div>
                   <h4 className="text-sm font-bold text-white flex items-center gap-2">
                     <span>📋</span> Domande Finale a Squadre
+                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-white/10 text-slate-300 border border-white/10">
+                      {(state.gioco5?.domande || []).length} domande
+                    </span>
                   </h4>
                   <p className="text-[11px] text-slate-400">
                     Tabella delle domande per il relatore (stampata nel PDF di riepilogo, nascosta nello schermo pubblico delle squadre).
@@ -9121,7 +9237,9 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setBox5DomandeCollapsed(false);
                       setState((prev) => {
                         const currentDomande = prev.gioco5?.domande || [];
                         const nextNum = currentDomande.length + 1;
@@ -9145,10 +9263,27 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   >
                     <span>+</span> Aggiungi Domanda
                   </button>
+                  <button
+                    type="button"
+                    aria-expanded={!box5DomandeCollapsed}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setBox5DomandeCollapsed((prev) => !prev);
+                    }}
+                    title={box5DomandeCollapsed ? 'Espandi Elenco Domande Finale' : 'Riduci Elenco Domande Finale'}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
+                      box5DomandeCollapsed
+                        ? 'bg-white/10 hover:bg-white/15 text-white border-white/20'
+                        : 'bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border-white/10'
+                    }`}
+                  >
+                    {box5DomandeCollapsed ? '▼ Espandi' : '▲ Riduci'}
+                  </button>
                 </div>
               </div>
 
               {/* Table */}
+              {!box5DomandeCollapsed && (
               <div className="overflow-x-auto rounded-xl border border-white/10">
                 <table className="w-full text-left text-xs text-slate-200">
                   <thead className="bg-[#141417] text-slate-400 uppercase text-[10px] tracking-wider border-b border-white/10">
@@ -9251,6 +9386,499 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   </tbody>
                 </table>
               </div>
+              )}
+            </div>
+
+            {/* ==================== BOX 5 — STEP #2: TITOLI DI CODA ==================== */}
+            <div className={`bg-gradient-to-br from-[#14151f] to-[#0f1018] rounded-2xl border border-amber-500/35 shadow-xl transition-all ${box5TitoliCodaCollapsed ? 'px-5 py-3.5' : 'p-5 space-y-5'}`}>
+              <div
+                onClick={() => setBox5TitoliCodaCollapsed((prev) => !prev)}
+                className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none ${
+                  box5TitoliCodaCollapsed ? '' : 'border-b border-amber-500/20 pb-3.5'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-lg shrink-0">
+                    🎬
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-black text-amber-200 uppercase tracking-wider flex items-center gap-2 flex-wrap">
+                      <span>STEP #2 — Titoli di Coda</span>
+                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30">
+                        BOX 5 • #2
+                      </span>
+                      {box5TitoliCodaCollapsed && (
+                        <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-white/10 text-slate-300 border border-white/10 normal-case tracking-normal">
+                          {titoliDiCodaData.modalita === 'video'
+                            ? 'Modalità Video'
+                            : `Automatici • ${(titoliDiCodaData.sezioni || []).length} sezioni`}
+                        </span>
+                      )}
+                    </h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Riprodotto dopo lo Scontro Finale (#1): genera automaticamente i titoli di coda scorrevoli dal Setup oppure carica un video già pronto.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-wrap">
+                  {/* Switch Modalità: Automatico vs Video */}
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex items-center gap-1.5 bg-black/40 p-1 rounded-xl border border-white/10"
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setBox5TitoliCodaCollapsed(false);
+                        updateTitoliDiCoda((prev) => ({ ...prev, modalita: 'auto' }));
+                      }}
+                      className={`px-3 py-1.5 text-xs font-black rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                        titoliDiCodaData.modalita !== 'video'
+                          ? 'bg-amber-500 text-black shadow-md shadow-amber-500/25'
+                          : 'text-white/60 hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      <span>✨</span>
+                      <span>Titoli Automatici</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setBox5TitoliCodaCollapsed(false);
+                        updateTitoliDiCoda((prev) => ({ ...prev, modalita: 'video' }));
+                      }}
+                      className={`px-3 py-1.5 text-xs font-black rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                        titoliDiCodaData.modalita === 'video'
+                          ? 'bg-amber-500 text-black shadow-md shadow-amber-500/25'
+                          : 'text-white/60 hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      <span>🎬</span>
+                      <span>Video (.mp4)</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    aria-expanded={!box5TitoliCodaCollapsed}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setBox5TitoliCodaCollapsed((prev) => !prev);
+                    }}
+                    title={box5TitoliCodaCollapsed ? 'Espandi Titoli di Coda' : 'Riduci Titoli di Coda'}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
+                      box5TitoliCodaCollapsed
+                        ? 'bg-white/10 hover:bg-white/15 text-white border-white/20'
+                        : 'bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border-white/10'
+                    }`}
+                  >
+                    {box5TitoliCodaCollapsed ? '▼ Espandi' : '▲ Riduci'}
+                  </button>
+                </div>
+              </div>
+
+              {!box5TitoliCodaCollapsed && (
+                titoliDiCodaData.modalita === 'video' ? (
+                /* MODALITÀ VIDEO PERSONALIZZATO */
+                <div className="bg-black/30 p-4 rounded-xl border border-white/10 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                      🎬 File Video Titoli di Coda (.mp4 / .mov / .webm)
+                    </label>
+                    <span className="text-[10px] text-white/40">Riprodotto a schermo intero con controlli sul relatore</span>
+                  </div>
+                  <div className="flex items-center gap-2 bg-[#14141a] p-2 rounded-lg border border-white/10">
+                    {titoliDiCodaData.videoUrl?.startsWith('data:') || titoliDiCodaData.videoUrl?.startsWith('idb://') ? (
+                      <div className="flex-1 flex items-center justify-between bg-black/40 border border-white/10 rounded px-2.5 py-1.5 text-xs text-white">
+                        <span className="text-emerald-300 font-medium truncate max-w-[260px]">
+                          {(() => {
+                            const info = formatBase64Info(titoliDiCodaData.videoUrl || '');
+                            return info ? `${info.label}: ${info.name} (${info.size})` : 'Video caricato';
+                          })()}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateTitoliDiCoda((prev) => ({ ...prev, videoUrl: '' }))}
+                          className="text-red-400 hover:text-red-300 font-semibold cursor-pointer text-xs bg-transparent border-0 ml-2"
+                        >
+                          Rimuovi
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        placeholder="Percorso video (es. /Video/titoli_di_coda.mp4)..."
+                        value={titoliDiCodaData.videoUrl || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateTitoliDiCoda((prev) => ({ ...prev, videoUrl: val }));
+                        }}
+                        className="flex-1 bg-black/40 border border-white/10 rounded px-3 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-amber-400"
+                      />
+                    )}
+                    <label className="px-3 py-1.5 text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/30 rounded cursor-pointer shrink-0 text-center transition-all">
+                      🎬 Sfoglia Video
+                      <input
+                        type="file"
+                        accept="video/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleFileUpload(e, (base64) =>
+                            updateTitoliDiCoda((prev) => ({ ...prev, videoUrl: base64 }))
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+              ) : (
+                /* MODALITÀ TITOLI AUTOMATICI (GENERATI DAL VIVO SENZA POST-PRODUZIONE) */
+                <div className="space-y-4">
+                  {/* Intestazione & Velocità */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[11px] font-bold text-slate-300">Titolo Principale</label>
+                      <input
+                        type="text"
+                        placeholder="es. IMPERIO VIII"
+                        value={titoliDiCodaData.titolo || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateTitoliDiCoda((prev) => ({ ...prev, titolo: val }));
+                        }}
+                        className="bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[11px] font-bold text-slate-300">Sottotitolo</label>
+                      <input
+                        type="text"
+                        placeholder="es. TITOLI DI CODA"
+                        value={titoliDiCodaData.sottotitolo || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateTitoliDiCoda((prev) => ({ ...prev, sottotitolo: val }));
+                        }}
+                        className="bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[11px] font-bold text-slate-300">Velocità Scorrimento</label>
+                      <div className="grid grid-cols-3 gap-1 bg-black/40 p-1 rounded-lg border border-white/15">
+                        {([
+                          { id: 'lenta', label: '🐢 Lenta' },
+                          { id: 'normale', label: '🎬 Normale' },
+                          { id: 'veloce', label: '⚡ Veloce' },
+                        ] as const).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateTitoliDiCoda((prev) => ({ ...prev, velocita: opt.id }))}
+                            className={`py-1 text-[11px] font-bold rounded-md transition-all cursor-pointer ${
+                              (titoliDiCodaData.velocita || 'normale') === opt.id
+                                ? 'bg-amber-500 text-black shadow'
+                                : 'text-white/60 hover:text-white hover:bg-white/5'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Sfondo (Nero o Immagine Personalizzata) & Musica di Sottofondo */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {/* Sfondo */}
+                    <div className="bg-black/30 p-3.5 rounded-xl border border-white/10 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                          🖼️ Sfondo (opzionale)
+                        </label>
+                        <span className="text-[10px] text-white/45">
+                          {titoliDiCodaData.sfondo ? 'Immagine attiva' : 'Vuoto = Nero cinematografico'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 bg-[#14141a] p-2 rounded-lg border border-white/10">
+                        {titoliDiCodaData.sfondo?.startsWith('data:') || titoliDiCodaData.sfondo?.startsWith('idb://') ? (
+                          <div className="flex-1 flex items-center justify-between bg-black/40 border border-white/10 rounded px-2.5 py-1.5 text-xs text-white">
+                            <span className="text-amber-300 font-medium truncate max-w-[180px]">
+                              {formatBase64Info(titoliDiCodaData.sfondo)?.name || 'Immagine caricata'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateTitoliDiCoda((prev) => ({ ...prev, sfondo: '' }))}
+                              className="text-red-400 hover:text-red-300 font-semibold cursor-pointer text-xs bg-transparent border-0"
+                            >
+                              Torna al Nero
+                            </button>
+                          </div>
+                        ) : (
+                          <input
+                            type="text"
+                            placeholder="Lascia vuoto per sfondo nero, oppure inserisci immagine..."
+                            value={titoliDiCodaData.sfondo || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              updateTitoliDiCoda((prev) => ({ ...prev, sfondo: val }));
+                            }}
+                            className="flex-1 bg-black/40 border border-white/10 rounded px-3 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-amber-400"
+                          />
+                        )}
+                        <label className="px-3 py-1.5 text-xs font-semibold bg-white/10 hover:bg-white/15 text-white rounded cursor-pointer shrink-0 transition-all">
+                          🖼️ Sfoglia
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) =>
+                              handleFileUpload(e, (base64) =>
+                                updateTitoliDiCoda((prev) => ({ ...prev, sfondo: base64 }))
+                              )
+                            }
+                          />
+                        </label>
+                      </div>
+                      {titoliDiCodaData.sfondo && (
+                        <div className="flex items-center gap-3 pt-1">
+                          <img
+                            src={assetUrl(titoliDiCodaData.sfondo)}
+                            alt="Anteprima sfondo titoli"
+                            className="w-20 h-11 rounded object-cover border border-white/15 shrink-0"
+                          />
+                          <div className="flex-1 space-y-1">
+                            <div className="flex items-center justify-between text-[10px] text-white/60">
+                              <span>Oscuramento sfondo (leggibilità scritte)</span>
+                              <span className="font-mono font-bold text-amber-300">{titoliDiCodaData.oscuramentoSfondo ?? 60}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={90}
+                              step={5}
+                              value={titoliDiCodaData.oscuramentoSfondo ?? 60}
+                              onChange={(e) =>
+                                updateTitoliDiCoda((prev) => ({
+                                  ...prev,
+                                  oscuramentoSfondo: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-amber-400 cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Musica di sottofondo */}
+                    <div className="bg-black/30 p-3.5 rounded-xl border border-white/10 space-y-2.5 flex flex-col justify-between">
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                            🎵 Musica di Sottofondo (opzionale)
+                          </label>
+                          <span className="text-[10px] text-white/45">Parte con i titoli e sfuma al termine</span>
+                        </div>
+                        <div className="flex items-center gap-2 bg-[#14141a] p-2 rounded-lg border border-white/10">
+                          {titoliDiCodaData.audioUrl?.startsWith('data:') || titoliDiCodaData.audioUrl?.startsWith('idb://') ? (
+                            <div className="flex-1 flex items-center justify-between bg-black/40 border border-white/10 rounded px-2.5 py-1.5 text-xs text-white">
+                              <span className="text-emerald-300 font-medium truncate max-w-[180px]">
+                                {formatBase64Info(titoliDiCodaData.audioUrl)?.name || 'Audio caricato'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => updateTitoliDiCoda((prev) => ({ ...prev, audioUrl: '' }))}
+                                className="text-red-400 hover:text-red-300 font-semibold cursor-pointer text-xs bg-transparent border-0"
+                              >
+                                Rimuovi
+                              </button>
+                            </div>
+                          ) : (
+                            <input
+                              type="text"
+                              placeholder="Percorso audio (es. /Audio/stacchetto/...)..."
+                              value={titoliDiCodaData.audioUrl || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                updateTitoliDiCoda((prev) => ({ ...prev, audioUrl: val }));
+                              }}
+                              className="flex-1 bg-black/40 border border-white/10 rounded px-3 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-amber-400"
+                            />
+                          )}
+                          <label className="px-3 py-1.5 text-xs font-semibold bg-white/10 hover:bg-white/15 text-white rounded cursor-pointer shrink-0 transition-all">
+                            📁 Sfoglia
+                            <input
+                              type="file"
+                              accept="audio/*"
+                              className="hidden"
+                              onChange={(e) =>
+                                handleFileUpload(e, (base64) =>
+                                  updateTitoliDiCoda((prev) => ({ ...prev, audioUrl: base64 }))
+                                )
+                              }
+                            />
+                          </label>
+                        </div>
+                      </div>
+                      {titoliDiCodaData.audioUrl && (
+                        <div className="flex items-center gap-3 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => toggleNadiaAudio(titoliDiCodaData.audioUrl || '')}
+                            className={`px-3 py-1 text-xs font-bold rounded-lg border flex items-center gap-1.5 transition-all cursor-pointer ${
+                              nadiaAudioPlaying && currentNadiaAudioSrc === titoliDiCodaData.audioUrl
+                                ? 'bg-red-500/20 border-red-500 text-red-300 animate-pulse'
+                                : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
+                            }`}
+                          >
+                            {nadiaAudioPlaying && currentNadiaAudioSrc === titoliDiCodaData.audioUrl ? '⏹ Interrompi' : '▶ Ascolta Audio'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Lista Collaboratori / Sezioni */}
+                  <div className="bg-black/30 p-4 rounded-xl border border-white/10 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                          👥 Collaboratori & Ringraziamenti ({(titoliDiCodaData.sezioni || []).length} sezioni)
+                        </div>
+                        <p className="text-[11px] text-white/45 mt-0.5">
+                          Inserisci il ruolo/titolo a sinistra e i nomi a destra (uno per riga andando a capo). Le sezioni vuote vengono saltate in automatico.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateTitoliDiCoda((prev) => ({
+                            ...prev,
+                            sezioni: [
+                              ...(prev.sezioni || []),
+                              { id: `tc_${Date.now()}`, ruolo: '', nomi: '' },
+                            ],
+                          }))
+                        }
+                        className="px-3 py-1.5 text-xs font-black bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/40 rounded-lg transition-all cursor-pointer"
+                      >
+                        + Aggiungi Sezione
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {(titoliDiCodaData.sezioni || []).map((sec, sIdx) => (
+                        <div
+                          key={sec.id || sIdx}
+                          className="grid grid-cols-1 md:grid-cols-[240px_1fr_auto] gap-2.5 items-start bg-[#14141c] p-3 rounded-xl border border-white/10"
+                        >
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[10px] font-bold text-amber-300/80 uppercase">Ruolo / Categoria</span>
+                            <input
+                              type="text"
+                              placeholder="es. IDEAZIONE & REGIA"
+                              value={sec.ruolo}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                updateTitoliDiCoda((prev) => {
+                                  const next = [...(prev.sezioni || [])];
+                                  next[sIdx] = { ...next[sIdx], ruolo: val };
+                                  return { ...prev, sezioni: next };
+                                });
+                              }}
+                              className="w-full bg-black/50 border border-white/15 rounded-lg px-2.5 py-2 text-xs font-bold text-amber-100 placeholder:text-white/25 focus:outline-none focus:border-amber-400"
+                            />
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[10px] font-bold text-white/50 uppercase">Nomi (uno per riga)</span>
+                            <textarea
+                              rows={Math.max(2, Math.min(6, (sec.nomi || '').split('\n').length))}
+                              placeholder={'Mario Rossi\nLuca Bianchi\nGiulia Verdi'}
+                              value={sec.nomi}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                updateTitoliDiCoda((prev) => {
+                                  const next = [...(prev.sezioni || [])];
+                                  next[sIdx] = { ...next[sIdx], nomi: val };
+                                  return { ...prev, sezioni: next };
+                                });
+                              }}
+                              className="w-full bg-black/50 border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white placeholder:text-white/25 focus:outline-none focus:border-amber-400 leading-relaxed resize-y"
+                            />
+                          </div>
+                          <div className="flex md:flex-col items-center gap-1 pt-0 md:pt-5">
+                            <button
+                              type="button"
+                              disabled={sIdx === 0}
+                              onClick={() =>
+                                updateTitoliDiCoda((prev) => {
+                                  if (sIdx === 0) return prev;
+                                  const next = [...(prev.sezioni || [])];
+                                  [next[sIdx - 1], next[sIdx]] = [next[sIdx], next[sIdx - 1]];
+                                  return { ...prev, sezioni: next };
+                                })
+                              }
+                              className="w-7 h-7 rounded-md bg-white/5 hover:bg-white/15 disabled:opacity-25 text-white/70 text-xs font-bold flex items-center justify-center cursor-pointer"
+                              title="Sposta su"
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              disabled={sIdx === (titoliDiCodaData.sezioni || []).length - 1}
+                              onClick={() =>
+                                updateTitoliDiCoda((prev) => {
+                                  const next = [...(prev.sezioni || [])];
+                                  if (sIdx >= next.length - 1) return prev;
+                                  [next[sIdx + 1], next[sIdx]] = [next[sIdx], next[sIdx + 1]];
+                                  return { ...prev, sezioni: next };
+                                })
+                              }
+                              className="w-7 h-7 rounded-md bg-white/5 hover:bg-white/15 disabled:opacity-25 text-white/70 text-xs font-bold flex items-center justify-center cursor-pointer"
+                              title="Sposta giù"
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateTitoliDiCoda((prev) => ({
+                                  ...prev,
+                                  sezioni: (prev.sezioni || []).filter((_, idx) => idx !== sIdx),
+                                }))
+                              }
+                              className="w-7 h-7 rounded-md bg-red-600/20 hover:bg-red-600/40 text-red-300 border border-red-500/30 text-xs font-bold flex items-center justify-center cursor-pointer"
+                              title="Elimina sezione"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Frase Conclusiva Finale */}
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[11px] font-bold text-slate-300">
+                      ✨ Frase Finale (resta centrata sullo schermo al termine dello scorrimento)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="es. GRAZIE A TUTTI PER AVER PARTECIPATO!"
+                      value={titoliDiCodaData.fraseFinale || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        updateTitoliDiCoda((prev) => ({ ...prev, fraseFinale: val }));
+                      }}
+                      className="bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-xs font-bold text-amber-200 focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                </div>
+              )
+              )}
             </div>
               </>
             )}

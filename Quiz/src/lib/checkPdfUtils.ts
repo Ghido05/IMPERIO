@@ -447,7 +447,7 @@ export function buildCheckPdfHtml(state: QuizSetupState, missingFiles: Set<strin
           </thead>
           <tbody>
             ${renderMediaRow('Sfondo Max', state.max?.sfondo, missingFiles)}
-            ${renderMediaRow('Audio Max (tasto Play relatore)', state.max?.audio, missingFiles)}
+            ${renderMediaRow('Audio Max (avvio automatico)', state.max?.audio, missingFiles)}
           </tbody>
         </table>
       </div>`

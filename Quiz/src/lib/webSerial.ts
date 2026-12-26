@@ -373,6 +373,66 @@ function isEmptyStorageVal(val: string | null | undefined): boolean {
   return val === null || val === undefined || val === '' || val === 'null';
 }
 
+function stripJsonQuotes(val: string | null | undefined): string {
+  if (!val) return '';
+  return val.trim().replace(/^"|"$/g, '');
+}
+
+export function isBox1QuestionSlide(slideId: string, slideType?: string): boolean {
+  if (slideType === 'music' || slideType === 'img') return true;
+  return /^box1_q\d+$/i.test(slideId || '');
+}
+
+export function getBox1MaxStepFromStorage(slideId: string, slideType?: string): number {
+  if (slideType === 'img') return 9;
+  if (slideType === 'music') return 10;
+
+  if (typeof window !== 'undefined') {
+    try {
+      const activeSlideId = stripJsonQuotes(localStorage.getItem('playstate_active_slide_id'));
+      const activeSlideType = stripJsonQuotes(localStorage.getItem('playstate_active_slide_type'));
+      if (activeSlideId === slideId) {
+        if (activeSlideType === 'img') return 9;
+        if (activeSlideType === 'music') return 10;
+      }
+    } catch {}
+
+    const match = /^box1_q(\d+)$/i.exec(slideId || '');
+    if (match) {
+      const qNum = match[1];
+      try {
+        const rawSetup = localStorage.getItem('imperio_quiz_setup_config_v1');
+        if (rawSetup) {
+          const parsed = JSON.parse(rawSetup);
+          const qData =
+            parsed?.gioco1?.questions?.[qNum] ??
+            parsed?.gioco1?.questions?.[Number(qNum)];
+          if (qData?.tipo === 'immagine') return 9;
+          if (qData?.tipo === 'canzone') return 10;
+        }
+      } catch {}
+    }
+  }
+
+  return 10;
+}
+
+/**
+ * Restituisce true se nel Gioco 1 (Musica o Immagine) la soluzione è già stata svelata
+ * o è in corso lo svelamento automatico verso la soluzione.
+ */
+export function isBox1SolutionLockedInStorage(slideId: string, slideType?: string): boolean {
+  if (typeof window === 'undefined' || !slideId) return false;
+  try {
+    const maxStep = getBox1MaxStepFromStorage(slideId, slideType);
+    const currentStep = parseInt(localStorage.getItem(`playstate_${slideId}_step`) || '0', 10);
+    const isAutoAdvancing = localStorage.getItem(`playstate_${slideId}_auto`) === 'true';
+    return isAutoAdvancing || (Number.isFinite(currentStep) && currentStep >= maxStep);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Calcola in tempo reale se la pulsantiera è attiva (pronta a ricevere prenotazioni)
  * in base allo stato corrente del gioco salvato in localStorage.
@@ -398,6 +458,10 @@ export function computeIsBuzzerActiveFromStorage(): boolean {
       );
     }
 
+    if (localStorage.getItem('playstate_max_active') === 'true') {
+      return false;
+    }
+
     const activeBox = parseInt(localStorage.getItem('playstate_active_box') || '1', 10);
     const activeQuestion = parseInt(localStorage.getItem('playstate_active_question') || '1', 10);
 
@@ -410,7 +474,13 @@ export function computeIsBuzzerActiveFromStorage(): boolean {
       const slideId = `box1_q${activeQuestion}`;
       const booked = localStorage.getItem(`playstate_${slideId}_booked_team`);
       const assigned = localStorage.getItem(`playstate_${slideId}_assigned_team`);
-      return isEmptyStorageVal(booked) && isEmptyStorageVal(assigned);
+      if (!isEmptyStorageVal(booked) || !isEmptyStorageVal(assigned)) {
+        return false;
+      }
+      if (isBox1SolutionLockedInStorage(slideId)) {
+        return false;
+      }
+      return true;
     }
 
     if (activeBox === 2 || activeBox === 3 || activeBox === 4) {
@@ -418,7 +488,7 @@ export function computeIsBuzzerActiveFromStorage(): boolean {
     }
 
     if (activeBox === 5) {
-      if (activeQuestion < 1) return false;
+      if (activeQuestion !== 1) return false;
       const booked = localStorage.getItem('playstate_finale_squadre_booked_team');
       const assigned = localStorage.getItem('playstate_finale_squadre_assigned_team');
       return isEmptyStorageVal(booked) && isEmptyStorageVal(assigned);

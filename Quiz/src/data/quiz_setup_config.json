@@ -175,7 +175,7 @@
     "targetBox": 2,
     "targetQuestion": 3,
     "sfondo": "/Icone/sfondi/max_regioni_italia_2052.jpg",
-    "audio": ""
+    "audio": "/Audio/strumenti/Trombe Max.mp3"
   },
   "box0": {
     "scenetta": {
@@ -1593,7 +1593,40 @@
     "sfondoSpiegazione": "/Icone/sfondi/sfondo_box5_arena_acqua.jpg",
     "audioSpiegazione": "/Audio/Spiegazioni/Spiegazione_box5.mp3",
     "audioTransizione": "/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3?v=1797282819894",
-    "audioCoppa": "/Audio/strumenti/we are the champions.mp3"
+    "audioCoppa": "/Audio/strumenti/we are the champions.mp3",
+    "titoliDiCoda": {
+      "modalita": "auto",
+      "videoUrl": "",
+      "titolo": "IMPERIO VIII",
+      "sottotitolo": "TITOLI DI CODA",
+      "sfondo": "",
+      "oscuramentoSfondo": 60,
+      "audioUrl": "",
+      "velocita": "normale",
+      "fraseFinale": "GRAZIE A TUTTI PER AVER PARTECIPATO!",
+      "sezioni": [
+        {
+          "id": "tc_1",
+          "ruolo": "IDEAZIONE & REGIA",
+          "nomi": ""
+        },
+        {
+          "id": "tc_2",
+          "ruolo": "CONDUZIONE",
+          "nomi": ""
+        },
+        {
+          "id": "tc_3",
+          "ruolo": "AUTORI & DOMANDE",
+          "nomi": ""
+        },
+        {
+          "id": "tc_4",
+          "ruolo": "RINGRAZIAMENTI SPECIALI",
+          "nomi": ""
+        }
+      ]
+    }
   },
   "punteggi": {
     "sfondo": "/Icone/sfondi/sfondo_generale_torneo.jpg",

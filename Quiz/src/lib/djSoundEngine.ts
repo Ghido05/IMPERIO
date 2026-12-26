@@ -116,8 +116,8 @@ export interface SoundPresetMeta {
 
 export const SOUND_PRESETS: SoundPresetMeta[] = [
   { id: 'airhorn', name: 'Airhorn DJ', icon: '🎺', category: 'DJ FX', description: 'Classico blast airhorn stile dancehall / club' },
-  { id: 'applause', name: 'Applausi & Tifo', icon: '👏', category: 'Pubblico', description: 'Ovazione del pubblico con applausi calorosi' },
-  { id: 'drumroll', name: 'Rullo di Tamburi', icon: '🥁', category: 'Suspense', description: 'Rullo di tamburi in crescendo con piatto finale' },
+  { id: 'applause', name: 'Applausi & Tifo', icon: '👏', category: 'Pubblico', description: 'Ovazione e applausi reali del pubblico (effetto sonoro)' },
+  { id: 'drumroll', name: 'Rullo di Tamburi', icon: '🥁', category: 'Suspense', description: 'Rullo di tamburi reale con piatto finale (effetto sonoro)' },
   { id: 'badumtss', name: 'Ba-Dum-Tss', icon: '💥', category: 'Comedy', description: 'Battuta / rimshot da cabaret per battute' },
   { id: 'siren', name: 'Sirena Club', icon: '🚨', category: 'DJ FX', description: 'Allarme rave / sirena da discoteca' },
   { id: 'fail', name: 'Fail Trombone', icon: '📉', category: 'Comedy', description: 'Trombone triste per risposte sbagliate (wah-wah-wah)' },
@@ -292,10 +292,14 @@ export class DjSoundEngine {
     const padBaseVol = pad.volume ?? 1;
     const padVol = padBaseVol * this.masterVolume;
 
-    // Custom audio file playback (o preset 'boom' mappato sull'esplosione bomba reale)
+    // Custom audio file playback (o preset mappati su effetti sonori reali)
     const presetAudioUrl =
       pad.soundType === 'preset' && pad.presetId === 'boom'
         ? TIMER_SFX_PATHS.explosion
+        : pad.soundType === 'preset' && pad.presetId === 'drumroll'
+        ? '/Audio/Effetti sonori/Rullo di tamburi.mp3'
+        : pad.soundType === 'preset' && pad.presetId === 'applause'
+        ? '/Audio/Effetti sonori/Applausi.mp3'
         : null;
     const effectiveAudioUrl =
       pad.soundType === 'file' && pad.fileUrl && pad.fileUrl !== REMOTE_AUDIO_PLACEHOLDER
@@ -337,7 +341,7 @@ export class DjSoundEngine {
               const ctxFallback = this.getAudioContext();
               if (ctxFallback) {
                 this.markPlaying(pad.id, true);
-                const voiceFallback = this.synthesizePreset('boom', padVol, pad.mode === 'loop', () => {
+                const voiceFallback = this.synthesizePreset(pad.presetId || 'boom', padVol, pad.mode === 'loop', () => {
                   this.activeVoices.delete(pad.id);
                   this.markPlaying(pad.id, false);
                 });

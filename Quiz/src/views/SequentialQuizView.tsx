@@ -15,6 +15,7 @@ import {
   createDefaultGioco1Question,
   createDefaultGioco2Question,
   createDefaultMaxSetup,
+  createDefaultTitoliDiCodaSetup,
 } from './QuizSetupView';
 import type { QuizSetupState } from './QuizSetupView';
 import { loadSetupStateDb } from '../lib/quizDb';
@@ -511,6 +512,33 @@ export function getSlideForBoxQuestion(
   }
 
   if (boxNum === 5) {
+    if (questionNum === 2) {
+      const tc = setupState.gioco5?.titoliDiCoda || createDefaultTitoliDiCodaSetup();
+      if (tc.modalita === 'video') {
+        return {
+          id: 'box5_titoli_coda',
+          type: 'video',
+          data: {
+            src: tc.videoUrl || '',
+            videoUrl: tc.videoUrl || '',
+            titolo: tc.titolo || 'TITOLI DI CODA',
+            sottotitolo: tc.sottotitolo || 'Ringraziamenti & Collaboratori',
+            slideId: 'box5_titoli_coda',
+            notePresentatore: 'Video Titoli di Coda di fine serata',
+          },
+        };
+      }
+      return {
+        id: 'box5_titoli_coda',
+        type: 'titoli_coda',
+        data: {
+          ...tc,
+          slideId: 'box5_titoli_coda',
+          notePresentatore: 'Titoli di Coda automatici generati dal Setup',
+        },
+      };
+    }
+
     return {
       id: 'finale_squadre',
       type: 'finale_squadre',
@@ -899,6 +927,15 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
 
   // Broadcast current active slide to GamesView (Public screen)
   useEffect(() => {
+    localStorage.setItem('playstate_active_slide_id', activeSlide.id);
+    localStorage.setItem('playstate_active_slide_type', activeSlide.type);
+    window.dispatchEvent(new CustomEvent('local-storage-update', {
+      detail: { key: 'playstate_active_slide_id', value: activeSlide.id }
+    }));
+    window.dispatchEvent(new CustomEvent('local-storage-update', {
+      detail: { key: 'playstate_active_slide_type', value: activeSlide.type }
+    }));
+
     const currentTeamNames = setupState.punteggi?.nomiSquadre || ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
     syncLocalStorageKeyNow('playstate_team_names', currentTeamNames);
     const isElectron = (window as any).electron !== undefined;
@@ -975,7 +1012,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
 
   const maxAudioRef = useRef<HTMLAudioElement | null>(null);
   const maxAudioTokenRef = useRef<number>(0);
-  const [maxAudioPlaying, setMaxAudioPlaying] = useState(false);
+  const preloadedMaxAudioRef = useRef<{ url: string; audio: HTMLAudioElement } | null>(null);
 
   // Transizione cinematica Box 1: da Spiegazione a Domanda 1
   const [, setIsBox1Transitioning] = useSyncedState<boolean>('playstate_box1_transition', false);
@@ -1029,7 +1066,19 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     } else if (!victoryUrl) {
       preloadedVictoryAudioRef.current = null;
     }
-  }, [setupState.nadia?.musicaStacchetto, setupState.nadia?.canzoneStacchetto, nadiaIdbTick]);
+
+    const maxAudioUrl = effectiveMaxSetup.audio?.trim() ? assetUrl(effectiveMaxSetup.audio) : '';
+    if (maxAudioUrl && preloadedMaxAudioRef.current?.url !== maxAudioUrl) {
+      try {
+        const audio = new Audio(maxAudioUrl);
+        audio.preload = 'auto';
+        audio.load();
+        preloadedMaxAudioRef.current = { url: maxAudioUrl, audio };
+      } catch {}
+    } else if (!maxAudioUrl) {
+      preloadedMaxAudioRef.current = null;
+    }
+  }, [setupState.nadia?.musicaStacchetto, setupState.nadia?.canzoneStacchetto, effectiveMaxSetup.audio, nadiaIdbTick]);
 
   const stopNadiaAudio = useCallback(() => {
     nadiaAudioTokenRef.current += 1;
@@ -1205,68 +1254,78 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
         current.currentTime = 0;
       } catch {}
     }
-    setMaxAudioPlaying(false);
   }, []);
 
-  const toggleMaxAudio = useCallback(() => {
+  const playMaxAudio = useCallback(() => {
     const rawUrl = effectiveMaxSetup.audio;
     if (!rawUrl || !rawUrl.trim()) return;
-
-    if (maxAudioRef.current && !maxAudioRef.current.paused) {
-      maxAudioRef.current.pause();
-      setMaxAudioPlaying(false);
-      return;
-    }
-
-    // Se l'audio è già caricato ed era in pausa a metà, riprendi da lì
-    if (maxAudioRef.current && maxAudioRef.current.paused && !maxAudioRef.current.ended && maxAudioRef.current.currentTime > 0) {
-      maxAudioRef.current.play().catch((err) => {
-        console.warn('Errore ripresa audio Max:', err);
-        setMaxAudioPlaying(false);
-      });
-      return;
-    }
 
     stopMaxAudio();
     const myToken = ++maxAudioTokenRef.current;
 
+    const attachAudioListeners = (audio: HTMLAudioElement) => {
+      audio.onended = () => {
+        if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
+          try { audio.currentTime = 0; } catch {}
+        }
+      };
+    };
+
     const startWithUrl = (resolvedUrl: string) => {
       if (!resolvedUrl || maxAudioTokenRef.current !== myToken) return;
       try {
-        const audio = new Audio(resolvedUrl);
-        audio.preload = 'auto';
+        const preloaded = preloadedMaxAudioRef.current;
+        const canReusePreloaded = Boolean(
+          preloaded &&
+          preloaded.url === resolvedUrl &&
+          !preloaded.audio.error &&
+          !preloaded.audio.ended &&
+          preloaded.audio.readyState >= 2
+        );
+        const audio = canReusePreloaded ? preloaded!.audio : new Audio(resolvedUrl);
+        if (!canReusePreloaded) {
+          audio.preload = 'auto';
+        }
         audio.volume = 1;
-        audio.onplay = () => {
-          if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
-            setMaxAudioPlaying(true);
-          }
-        };
-        audio.onpause = () => {
-          if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
-            setMaxAudioPlaying(false);
-          }
-        };
-        audio.onended = () => {
-          if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
-            try { audio.currentTime = 0; } catch {}
-            setMaxAudioPlaying(false);
-          }
-        };
-        audio.onerror = () => {
-          if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
-            setMaxAudioPlaying(false);
-          }
-        };
+        audio.muted = false;
+        try {
+          audio.currentTime = 0;
+        } catch {}
+
+        attachAudioListeners(audio);
         maxAudioRef.current = audio;
-        audio.play().catch((err) => {
-          console.warn('Errore riproduzione audio Max:', err);
-          if (maxAudioTokenRef.current === myToken && maxAudioRef.current === audio) {
-            setMaxAudioPlaying(false);
-          }
-        });
+
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch((err) => {
+            if (maxAudioTokenRef.current !== myToken) return;
+            console.warn('Primo tentativo audio Max fallito, eseguo fallback:', err);
+            audio.onended = null;
+
+            const fallback = new Audio(resolvedUrl);
+            fallback.preload = 'auto';
+            fallback.volume = 1;
+            fallback.muted = false;
+            attachAudioListeners(fallback);
+            maxAudioRef.current = fallback;
+
+            let retried = false;
+            const retryPlay = () => {
+              if (retried || maxAudioTokenRef.current !== myToken || maxAudioRef.current !== fallback) return;
+              retried = true;
+              fallback.volume = 1;
+              fallback.muted = false;
+              fallback.play().catch((e2) => console.warn('Errore riproduzione audio Max:', e2));
+            };
+            fallback.addEventListener('canplay', retryPlay, { once: true });
+            try {
+              fallback.load();
+            } catch {}
+            setTimeout(retryPlay, 120);
+          });
+        }
       } catch (err) {
         console.warn('Errore creazione audio Max:', err);
-        setMaxAudioPlaying(false);
       }
     };
 
@@ -1289,6 +1348,26 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
       setTimeout(() => window.removeEventListener('idb-file-loaded', onIdbReady), 5000);
     }
   }, [effectiveMaxSetup.audio, stopMaxAudio]);
+
+  const toggleMaxAudio = useCallback(() => {
+    const rawUrl = effectiveMaxSetup.audio;
+    if (!rawUrl || !rawUrl.trim()) return;
+
+    if (maxAudioRef.current && !maxAudioRef.current.paused) {
+      maxAudioRef.current.pause();
+      return;
+    }
+
+    // Se l'audio è già caricato ed era in pausa a metà, riprendi da lì
+    if (maxAudioRef.current && maxAudioRef.current.paused && !maxAudioRef.current.ended && maxAudioRef.current.currentTime > 0) {
+      maxAudioRef.current.play().catch((err) => {
+        console.warn('Errore ripresa audio Max:', err);
+      });
+      return;
+    }
+
+    playMaxAudio();
+  }, [effectiveMaxSetup.audio, playMaxAudio]);
 
   // Se cambia l'audio configurato per Max, ferma eventuale riproduzione precedente
   useEffect(() => {
@@ -1441,6 +1520,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     }
     stopMaxAudio();
     syncLocalStorageKeyNow('playstate_max_active', true);
+    playMaxAudio();
   };
 
   // Scorciatoie da tastiera per Nadia e Max
@@ -1552,7 +1632,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
   const box2QuestionKeys = Object.keys(setupState.gioco2?.questions || {}).map(Number);
   const numBox2Questions = Math.max(6, box2QuestionKeys.length > 0 ? Math.max(...box2QuestionKeys) : 6);
   const numBox4Questions = Math.max(1, (setupState.gioco4?.frasi && setupState.gioco4.frasi.length > 0) ? setupState.gioco4.frasi.length : 2);
-  const maxQuestionsForBox = activeBox === 0 ? 7 : activeBox === 1 ? numBox1Questions : activeBox === 2 ? numBox2Questions : activeBox === 3 ? 3 : activeBox === 4 ? numBox4Questions : 1;
+  const maxQuestionsForBox = activeBox === 0 ? 7 : activeBox === 1 ? numBox1Questions : activeBox === 2 ? numBox2Questions : activeBox === 3 ? 3 : activeBox === 4 ? numBox4Questions : 2;
 
   const handleNext = () => {
     blurFocusedButton();
@@ -1641,7 +1721,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
           setActiveQuestion(7);
         } else {
           const prevBox = activeBox - 1;
-          const prevMax = prevBox === 1 ? 10 : prevBox === 2 ? 6 : prevBox === 3 ? 3 : prevBox === 4 ? numBox4Questions : 1;
+          const prevMax = prevBox === 1 ? 10 : prevBox === 2 ? 6 : prevBox === 3 ? 3 : prevBox === 4 ? numBox4Questions : 2;
           setActiveBox(prevBox);
           setActiveQuestion(prevMax);
           if (prevBox === 4) {
@@ -1890,6 +1970,74 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                   ))}
                 </div>
               </>
+            ) : activeBox === 5 ? (
+              <>
+                <span className="text-xs font-semibold text-white/50">Fase Finale:</span>
+                <div className="flex items-center gap-2 overflow-x-auto py-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      blurFocusedButton();
+                      if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
+                        handleCloseNadia();
+                      } else {
+                        stopNadiaAudio();
+                        sendSerialReset();
+                      }
+                      setActiveQuestion(0);
+                    }}
+                    className={`px-2.5 py-1 text-xs font-bold rounded-md flex items-center gap-1 transition-all cursor-pointer ${
+                      activeQuestion === 0
+                        ? 'bg-indigo-600 text-white border border-indigo-400 shadow'
+                        : 'bg-white/5 hover:bg-white/10 text-indigo-300 border border-white/10'
+                    }`}
+                    title="Mappa dell'Isola e Spiegazione della Finale"
+                  >
+                    <span>🗺️ Mappa & Spiegazione</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      blurFocusedButton();
+                      if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
+                        handleCloseNadia();
+                      } else {
+                        stopNadiaAudio();
+                        sendSerialReset();
+                      }
+                      setActiveQuestion(1);
+                    }}
+                    className={`px-3 py-1 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
+                      activeQuestion === 1
+                        ? 'bg-amber-500 text-black border-amber-400 shadow'
+                        : 'bg-white/5 hover:bg-white/10 text-white/70 border-white/10'
+                    }`}
+                  >
+                    ⚔️ #1 Scontro Finale
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      blurFocusedButton();
+                      if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
+                        handleCloseNadia();
+                      } else {
+                        stopNadiaAudio();
+                        sendSerialReset();
+                      }
+                      setActiveQuestion(2);
+                    }}
+                    className={`px-3 py-1 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
+                      activeQuestion === 2
+                        ? 'bg-amber-500 text-black border-amber-400 shadow'
+                        : 'bg-white/5 hover:bg-white/10 text-white/70 border-white/10'
+                    }`}
+                    title="Titoli di Coda (automatici o video)"
+                  >
+                    🎬 #2 Titoli di Coda
+                  </button>
+                </div>
+              </>
             ) : (
               <>
                 <span className="text-xs font-semibold text-white/50">Seleziona Domanda:</span>
@@ -1955,9 +2103,18 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
             <button
               type="button"
               onClick={handleNext}
-              className="px-4 py-1 text-xs font-bold bg-[#d24726] hover:bg-[#e85a38] rounded text-white shadow transition-all cursor-pointer"
+              disabled={activeBox === 5 && activeQuestion >= maxQuestionsForBox}
+              className="px-4 py-1 text-xs font-bold bg-[#d24726] hover:bg-[#e85a38] disabled:opacity-30 rounded text-white shadow transition-all cursor-pointer"
             >
-              {activeBox === 0 ? 'Prossimo Passaggio ▶' : activeQuestion === 0 ? 'Inizia Gioco (Domanda #1) ▶' : 'Prossima Domanda ▶'}
+              {activeBox === 0
+                ? 'Prossimo Passaggio ▶'
+                : activeBox === 5 && activeQuestion === 1
+                ? 'Titoli di Coda ▶'
+                : activeBox === 5 && activeQuestion === 2
+                ? 'Fine Serata 🎬'
+                : activeQuestion === 0
+                ? 'Inizia Gioco (Domanda #1) ▶'
+                : 'Prossima Domanda ▶'}
             </button>
           </div>
         </div>
@@ -1991,6 +2148,9 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                   return `BOX 4 — Frase #${activeQuestion}`;
                 }
                 if (activeBox === 5) {
+                  if (activeQuestion === 2) {
+                    return 'BOX 5 — 🎬 #2 Titoli di Coda';
+                  }
                   return `BOX 5 — Termopili (Scontro Finale)`;
                 }
                 return `BOX ${activeBox} — Domanda #${activeQuestion}`;
@@ -2010,25 +2170,6 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        {effectiveMaxSetup.audio ? (
-                          <button
-                            type="button"
-                            onClick={toggleMaxAudio}
-                            className={`px-3 py-1 text-xs font-black rounded-lg border transition-all flex items-center gap-1.5 cursor-pointer ${
-                              maxAudioPlaying
-                                ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400 animate-pulse'
-                                : 'bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border-cyan-400/50'
-                            }`}
-                            title="Avvia o metti in pausa l'audio di Max (M)"
-                          >
-                            <span>{maxAudioPlaying ? '⏸ Pausa Audio' : '▶ Play Audio'}</span>
-                            <kbd className="text-[9px] bg-black/40 px-1 py-0.5 rounded opacity-70">M</kbd>
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-white/40 italic px-2">
-                            Nessun audio collegato
-                          </span>
-                        )}
                         <button
                           type="button"
                           onClick={handleCloseMax}
@@ -2245,8 +2386,6 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                 nadiaActiveOverride={nadiaActive}
                 maxSetup={effectiveMaxSetup}
                 maxActiveOverride={maxActive}
-                maxAudioPlaying={maxAudioPlaying}
-                onToggleMaxAudio={toggleMaxAudio}
                 teamNames={teamNames}
                 isPresenter={true}
                 onNadiaOptionClick={handleNadiaOptionClick}

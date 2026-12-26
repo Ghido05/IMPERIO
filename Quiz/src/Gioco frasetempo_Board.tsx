@@ -871,7 +871,7 @@ const FraseConTempo_Board: React.FC<{ interactive?: boolean; revealAll?: boolean
                       key={tIdx} 
                       className={`w-[clamp(42px,3.8vw,96px)] h-[clamp(60px,5.6vw,136px)] border-[5px] rounded-xl flex items-center justify-center text-[clamp(24px,3.2vw,68px)] font-black shadow-2xl transition-all duration-300
                         ${t === '_' 
-                          ? 'bg-blue-950/40 border-blue-600/30 text-transparent shadow-black/40' 
+                          ? 'bg-blue-950/60 border-blue-400 text-transparent shadow-blue-950/50' 
                           : 'bg-gradient-to-b from-blue-900 to-indigo-950 border-blue-400 text-white shadow-blue-950/50 scale-105 animate-zoom-in'
                         }`}
                     >

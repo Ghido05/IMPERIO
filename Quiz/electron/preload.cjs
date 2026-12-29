@@ -1,6 +1,14 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+let cachedLocalMediaBaseUrl = '';
+try {
+  cachedLocalMediaBaseUrl = ipcRenderer.sendSync('get-local-media-base-url') || '';
+} catch {
+  cachedLocalMediaBaseUrl = '';
+}
+
 contextBridge.exposeInMainWorld('electron', {
+  localMediaBaseUrl: cachedLocalMediaBaseUrl,
   getPathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file);
@@ -75,5 +83,18 @@ contextBridge.exposeInMainWorld('electron', {
     const subscription = (_event, pads) => callback(pads);
     ipcRenderer.on('launchpad-pads-from-remote', subscription);
     return () => ipcRenderer.removeListener('launchpad-pads-from-remote', subscription);
+  },
+  editions: {
+    list: () => ipcRenderer.invoke('editions:list'),
+    getActive: () => ipcRenderer.invoke('editions:get-active'),
+    activate: (editionId) => ipcRenderer.invoke('editions:activate', editionId),
+    create: (payload) => ipcRenderer.invoke('editions:create', payload),
+    duplicate: (sourceId, payload) => ipcRenderer.invoke('editions:duplicate', { sourceId, ...payload }),
+    updateMeta: (editionId, updates) => ipcRenderer.invoke('editions:update-meta', { editionId, updates }),
+    delete: (editionId) => ipcRenderer.invoke('editions:delete', editionId),
+    pruneMedia: (editionId) => ipcRenderer.invoke('editions:prune-media', editionId),
+    exportPackage: (editionId) => ipcRenderer.invoke('editions:export-package', editionId),
+    importPackage: () => ipcRenderer.invoke('editions:import-package'),
+    openFolder: (editionId) => ipcRenderer.invoke('editions:open-folder', editionId),
   },
 });

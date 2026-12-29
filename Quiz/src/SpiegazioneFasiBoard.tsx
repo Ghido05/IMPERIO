@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useGameData } from './context/GameDataContext';
 import { assetUrl } from './lib/assetUrl';
+import { resolveGameSlots, getModuleMeta } from './lib/gameRegistry';
 import { useSyncedState } from './hooks/useSyncedState';
 
 interface SpiegazioneData {
@@ -293,50 +294,85 @@ export default function SpiegazioneFasiBoard({
   const fase2Title = data?.fase2Titolo || setupConfig?.box0?.fase2Titolo || 'CORSA AGLI EQUIPAGGIAMENTI';
   const fase3Title = data?.fase3Titolo || setupConfig?.box0?.fase3Titolo || 'TERMOPILI APOCALITTICHE';
 
-  const g1Title = useMemo(() => {
-    return (
-      data?.gioco1Titolo ||
-      setupConfig?.box0?.gioco1Titolo ||
-      setupConfig?.gioco1?.titolo ||
-      'IL MIO NOME È NESSUNO'
-    );
-  }, [data?.gioco1Titolo, setupConfig]);
+  // Giochi risolti dinamicamente dal registro modulare (100% retrocompatibile con IMPERIO VIII)
+  const resolvedPhaseGames = useMemo(() => {
+    const hasCustomSlots = Array.isArray(setupConfig?.gameSlots);
+    const slots = setupConfig ? resolveGameSlots(setupConfig) : [];
+    if (!hasCustomSlots && slots.length === 5) {
+      // Preserva esattamente gli override di box0 / data per IMPERIO VIII
+      return {
+        fase1: [
+          {
+            badge: 'G1',
+            title:
+              data?.gioco1Titolo ||
+              setupConfig?.box0?.gioco1Titolo ||
+              setupConfig?.gioco1?.titolo ||
+              'IL MIO NOME È NESSUNO',
+          },
+          {
+            badge: 'G2',
+            title:
+              data?.gioco2Titolo ||
+              setupConfig?.box0?.gioco2Titolo ||
+              setupConfig?.gioco2?.titolo ||
+              'GIOCO A CLASSIFICA',
+          },
+        ],
+        fase2: [
+          {
+            badge: 'G3',
+            title:
+              data?.gioco3Titolo ||
+              setupConfig?.box0?.gioco3Titolo ||
+              setupConfig?.gioco3?.titolo ||
+              'PASSWORD',
+          },
+          {
+            badge: 'G4',
+            title:
+              data?.gioco4Titolo ||
+              setupConfig?.box0?.gioco4Titolo ||
+              setupConfig?.gioco4?.titolo ||
+              'FRASE TEMPO',
+          },
+        ],
+        fase3: [
+          {
+            badge: 'FINALE',
+            title:
+              data?.gioco5Titolo ||
+              setupConfig?.box0?.gioco5Titolo ||
+              setupConfig?.gioco5?.titolo ||
+              'TERMOPILI APOCALITTICHE',
+          },
+        ],
+      };
+    }
 
-  const g2Title = useMemo(() => {
-    return (
-      data?.gioco2Titolo ||
-      setupConfig?.box0?.gioco2Titolo ||
-      setupConfig?.gioco2?.titolo ||
-      'GIOCO A CLASSIFICA'
-    );
-  }, [data?.gioco2Titolo, setupConfig]);
+    const fase1: Array<{ badge: string; title: string }> = [];
+    const fase2: Array<{ badge: string; title: string }> = [];
+    const fase3: Array<{ badge: string; title: string }> = [];
 
-  const g3Title = useMemo(() => {
-    return (
-      data?.gioco3Titolo ||
-      setupConfig?.box0?.gioco3Titolo ||
-      setupConfig?.gioco3?.titolo ||
-      'PASSWORD'
-    );
-  }, [data?.gioco3Titolo, setupConfig]);
+    slots.forEach((slot, idx) => {
+      const meta = getModuleMeta(slot.moduleType);
+      const title = (slot.titolo || meta.name).toUpperCase();
+      const phase = slot.phase || meta.defaultPhase;
+      const badge = phase === 3 && slot.moduleType === 'finale_squadre' ? 'FINALE' : `G${idx + 1}`;
+      if (phase === 1) fase1.push({ badge, title });
+      else if (phase === 2) fase2.push({ badge, title });
+      else fase3.push({ badge, title });
+    });
 
-  const g4Title = useMemo(() => {
-    return (
-      data?.gioco4Titolo ||
-      setupConfig?.box0?.gioco4Titolo ||
-      setupConfig?.gioco4?.titolo ||
-      'FRASE TEMPO'
-    );
-  }, [data?.gioco4Titolo, setupConfig]);
-
-  const g5Title = useMemo(() => {
-    return (
-      data?.gioco5Titolo ||
-      setupConfig?.box0?.gioco5Titolo ||
-      setupConfig?.gioco5?.titolo ||
-      'TERMOPILI APOCALITTICHE'
-    );
-  }, [data?.gioco5Titolo, setupConfig]);
+    return { fase1, fase2, fase3 };
+  }, [
+    setupConfig,
+    data?.gioco1Titolo,
+    data?.gioco2Titolo,
+    data?.gioco3Titolo,
+    data?.gioco4Titolo,
+    data?.gioco5Titolo,
+  ]);
 
   // Identificazione modalità Relatore vs Schermo Pubblico
   const isPresenterMode = useMemo(() => {
@@ -1121,7 +1157,8 @@ export default function SpiegazioneFasiBoard({
                     {fase1Title}
                   </h2>
                   <span className="text-[11px] font-bold uppercase tracking-widest text-red-100/80 mt-1.5">
-                    2 Giochi • Accumulo Punti
+                    {resolvedPhaseGames.fase1.length}{' '}
+                    {resolvedPhaseGames.fase1.length === 1 ? 'Gioco' : 'Giochi'} • Accumulo Punti
                   </span>
                 </div>
               </div>
@@ -1205,31 +1242,34 @@ export default function SpiegazioneFasiBoard({
 
                 {/* Badge dei giochi svelati */}
                 <div className="flex flex-col gap-2 items-center mt-3 w-full max-w-[340px]">
-                  <div
-                    className={`w-full flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-red-950/70 border border-red-500/50 shadow-[0_4px_16px_rgba(220,38,38,0.35)] transition-all duration-500 ${
-                      showFase1Arrow1 ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
-                    }`}
-                  >
-                    <span className="px-2 py-0.5 rounded-md bg-red-600 text-white font-mono font-black text-xs tracking-wider shadow">
-                      G1
-                    </span>
-                    <span className="text-sm lg:text-[15px] font-black uppercase text-white tracking-wide">
-                      {g1Title}
-                    </span>
-                  </div>
-
-                  <div
-                    className={`w-full flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-red-950/70 border border-red-500/50 shadow-[0_4px_16px_rgba(220,38,38,0.35)] transition-all duration-500 ${
-                      showFase1Arrow2 ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
-                    }`}
-                  >
-                    <span className="px-2 py-0.5 rounded-md bg-red-600 text-white font-mono font-black text-xs tracking-wider shadow">
-                      G2
-                    </span>
-                    <span className="text-sm lg:text-[15px] font-black uppercase text-white tracking-wide">
-                      {g2Title}
-                    </span>
-                  </div>
+                  {resolvedPhaseGames.fase1.length === 0 ? (
+                    <div
+                      className={`w-full flex items-center justify-center px-3.5 py-1.5 rounded-xl bg-red-950/40 border border-red-500/25 text-xs text-red-200/60 transition-all duration-500 ${
+                        showFase1Arrow1 ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
+                      }`}
+                    >
+                      Nessun gioco assegnato
+                    </div>
+                  ) : (
+                    resolvedPhaseGames.fase1.map((g, gIdx) => {
+                      const isShown = gIdx === 0 ? showFase1Arrow1 : showFase1Arrow2;
+                      return (
+                        <div
+                          key={`${g.badge}_${gIdx}`}
+                          className={`w-full flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-red-950/70 border border-red-500/50 shadow-[0_4px_16px_rgba(220,38,38,0.35)] transition-all duration-500 ${
+                            isShown ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
+                          }`}
+                        >
+                          <span className="px-2 py-0.5 rounded-md bg-red-600 text-white font-mono font-black text-xs tracking-wider shadow shrink-0">
+                            {g.badge}
+                          </span>
+                          <span className="text-sm lg:text-[15px] font-black uppercase text-white tracking-wide truncate">
+                            {g.title}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
 
@@ -1291,7 +1331,8 @@ export default function SpiegazioneFasiBoard({
                     {fase2Title}
                   </h2>
                   <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-100/80 mt-1.5">
-                    2 Giochi • Punti + Vantaggi Tattici
+                    {resolvedPhaseGames.fase2.length}{' '}
+                    {resolvedPhaseGames.fase2.length === 1 ? 'Gioco' : 'Giochi'} • Punti + Vantaggi Tattici
                   </span>
                 </div>
               </div>
@@ -1375,31 +1416,34 @@ export default function SpiegazioneFasiBoard({
 
                 {/* Badge dei giochi svelati */}
                 <div className="flex flex-col gap-2 items-center mt-3 w-full max-w-[340px]">
-                  <div
-                    className={`w-full flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-500/50 shadow-[0_4px_16px_rgba(16,185,129,0.35)] transition-all duration-500 ${
-                      showFase2Arrow1 ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
-                    }`}
-                  >
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-mono font-black text-xs tracking-wider shadow">
-                      G3
-                    </span>
-                    <span className="text-sm lg:text-[15px] font-black uppercase text-white tracking-wide">
-                      {g3Title}
-                    </span>
-                  </div>
-
-                  <div
-                    className={`w-full flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-500/50 shadow-[0_4px_16px_rgba(16,185,129,0.35)] transition-all duration-500 ${
-                      showFase2Arrow2 ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
-                    }`}
-                  >
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-mono font-black text-xs tracking-wider shadow">
-                      G4
-                    </span>
-                    <span className="text-sm lg:text-[15px] font-black uppercase text-white tracking-wide">
-                      {g4Title}
-                    </span>
-                  </div>
+                  {resolvedPhaseGames.fase2.length === 0 ? (
+                    <div
+                      className={`w-full flex items-center justify-center px-3.5 py-1.5 rounded-xl bg-emerald-950/40 border border-emerald-500/25 text-xs text-emerald-200/60 transition-all duration-500 ${
+                        showFase2Arrow1 ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
+                      }`}
+                    >
+                      Nessun gioco assegnato
+                    </div>
+                  ) : (
+                    resolvedPhaseGames.fase2.map((g, gIdx) => {
+                      const isShown = gIdx === 0 ? showFase2Arrow1 : showFase2Arrow2;
+                      return (
+                        <div
+                          key={`${g.badge}_${gIdx}`}
+                          className={`w-full flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-500/50 shadow-[0_4px_16px_rgba(16,185,129,0.35)] transition-all duration-500 ${
+                            isShown ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
+                          }`}
+                        >
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-mono font-black text-xs tracking-wider shadow shrink-0">
+                            {g.badge}
+                          </span>
+                          <span className="text-sm lg:text-[15px] font-black uppercase text-white tracking-wide truncate">
+                            {g.title}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
 
@@ -1536,19 +1580,32 @@ export default function SpiegazioneFasiBoard({
                 </svg>
 
                 {/* Badge della manche finale svelata */}
-                <div className="flex flex-col items-center mt-3 w-full max-w-[340px]">
-                  <div
-                    className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-sky-950/75 border border-sky-400/60 shadow-[0_4px_18px_rgba(56,189,248,0.4)] transition-all duration-500 ${
-                      showFase3Arrow ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
-                    }`}
-                  >
-                    <span className="px-2.5 py-0.5 rounded-md bg-gradient-to-r from-sky-500 to-indigo-600 text-white font-mono font-black text-xs tracking-wider shadow">
-                      FINALE
-                    </span>
-                    <span className="text-sm lg:text-[15px] font-black uppercase text-white tracking-wide">
-                      {g5Title}
-                    </span>
-                  </div>
+                <div className="flex flex-col gap-2 items-center mt-3 w-full max-w-[340px]">
+                  {resolvedPhaseGames.fase3.length === 0 ? (
+                    <div
+                      className={`w-full flex items-center justify-center px-4 py-2 rounded-xl bg-sky-950/40 border border-sky-400/25 text-xs text-sky-200/60 transition-all duration-500 ${
+                        showFase3Arrow ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
+                      }`}
+                    >
+                      Nessun gioco finale assegnato
+                    </div>
+                  ) : (
+                    resolvedPhaseGames.fase3.map((g, gIdx) => (
+                      <div
+                        key={`${g.badge}_${gIdx}`}
+                        className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-sky-950/75 border border-sky-400/60 shadow-[0_4px_18px_rgba(56,189,248,0.4)] transition-all duration-500 ${
+                          showFase3Arrow ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'
+                        }`}
+                      >
+                        <span className="px-2.5 py-0.5 rounded-md bg-gradient-to-r from-sky-500 to-indigo-600 text-white font-mono font-black text-xs tracking-wider shadow shrink-0">
+                          {g.badge}
+                        </span>
+                        <span className="text-sm lg:text-[15px] font-black uppercase text-white tracking-wide truncate">
+                          {g.title}
+                        </span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
 

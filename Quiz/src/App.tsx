@@ -43,7 +43,8 @@ export type SlideType =
   | 'presentazione_squadre'
   | 'prova_pulsantiera'
   | 'introduzione_nadia'
-  | 'titoli_coda';
+  | 'titoli_coda'
+  | 'custom_quiz';
 
 export interface Slide {
   id: string;

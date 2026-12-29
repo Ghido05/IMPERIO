@@ -5,6 +5,7 @@ import { useBuzzerActive } from '../hooks/useBuzzerActive';
 import { loadSetupStateDb } from '../lib/quizDb';
 import { formatScoreNumber } from '../lib/formatUtils';
 import { getPasswordBox3StarterIdx, getPasswordTurnSequence } from '../lib/passwordUtils';
+import { resolveGameSlots, getModuleMeta } from '../lib/gameRegistry';
 import SlideCanvas from '../components/SlideCanvas';
 import BroadcastScoreBar, { type BroadcastTeamStatus } from '../components/BroadcastScoreBar';
 import BroadcastSidebar from '../components/BroadcastSidebar';
@@ -72,10 +73,18 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
   const [activePhraseIndex] = useSyncedState<number>('playstate_gioco_frase_tempo_index', 0);
   const [box2ActiveTeamIdx] = useSyncedState<number | null>('playstate_box2_active_team_idx', null);
 
-  const box1SlideId = activeBox === 1 ? `box1_q${activeQuestion}` : '';
-  const [box1BookedTeam] = useSyncedState<number | null>(`playstate_${box1SlideId}_booked_team`, null);
-  const [box1AssignedTeam] = useSyncedState<number | null>(`playstate_${box1SlideId}_assigned_team`, null);
-  const [box1ExcludedTeams] = useSyncedState<number[]>(`playstate_${box1SlideId}_excluded_teams`, []);
+  const resolvedSlots = useMemo(() => (setup ? resolveGameSlots(setup) : []), [setup]);
+  const activeSlot = activeBox >= 1 ? resolvedSlots[activeBox - 1] || null : null;
+  const activeModule = activeSlot?.moduleType || null;
+
+  const buzzerSlideId =
+    activeSlide?.id ||
+    (activeModule === 'nessuno' || activeModule === 'custom_quiz'
+      ? `box${activeBox}_q${activeQuestion}`
+      : '');
+  const [box1BookedTeam] = useSyncedState<number | null>(`playstate_${buzzerSlideId}_booked_team`, null);
+  const [box1AssignedTeam] = useSyncedState<number | null>(`playstate_${buzzerSlideId}_assigned_team`, null);
+  const [box1ExcludedTeams] = useSyncedState<number[]>(`playstate_${buzzerSlideId}_excluded_teams`, []);
 
   const [finaleBookedTeam] = useSyncedState<number | null>('playstate_finale_squadre_booked_team', null);
 
@@ -343,10 +352,10 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
     };
   }, []);
 
-  // Aggiorna la squadra di turno per Box 3 (Password)
+  // Aggiorna la squadra di turno per slot Password
   useEffect(() => {
     const readPasswordTurn = () => {
-      if (activeBox !== 3) {
+      if (activeModule !== 'password') {
         setPasswordActiveTeamIdx(null);
         return;
       }
@@ -376,7 +385,7 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
       window.removeEventListener('storage', readPasswordTurn);
       window.removeEventListener('local-storage-update', readPasswordTurn);
     };
-  }, [activeBox, activeQuestion, scores]);
+  }, [activeModule, activeQuestion, scores]);
 
   const teamNames =
     (Array.isArray(syncedTeamNames) && syncedTeamNames.length === 3 ? syncedTeamNames : null) ||
@@ -465,20 +474,21 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
 
   // Stato prenotazione / turno per ciascuna delle 3 squadre
   const teamStatuses: BroadcastTeamStatus[] = useMemo(() => {
+    const isBuzzerModule = activeModule === 'nessuno' || activeModule === 'custom_quiz';
     return [0, 1, 2].map((i) => {
       const teamNum = i + 1;
       const isNadiaBooked = nadiaActive && nadiaBookedTeam !== null && nadiaBookedTeam - 1 === i;
       const isNadiaExcluded = nadiaActive && (nadiaExcludedTeams || []).includes(teamNum);
       const isNadiaWinner = nadiaActive && nadiaAssignedTeam !== null && nadiaAssignedTeam - 1 === i;
 
-      const isBox1Booked = !nadiaActive && activeBox === 1 && box1BookedTeam !== null && box1BookedTeam - 1 === i;
-      const isBox1Excluded = !nadiaActive && activeBox === 1 && (box1ExcludedTeams || []).includes(teamNum);
-      const isBox1Winner = !nadiaActive && activeBox === 1 && box1AssignedTeam !== null && box1AssignedTeam - 1 === i;
+      const isBox1Booked = !nadiaActive && isBuzzerModule && box1BookedTeam !== null && box1BookedTeam - 1 === i;
+      const isBox1Excluded = !nadiaActive && isBuzzerModule && (box1ExcludedTeams || []).includes(teamNum);
+      const isBox1Winner = !nadiaActive && isBuzzerModule && box1AssignedTeam !== null && box1AssignedTeam - 1 === i;
 
-      const isBox2Turn = !nadiaActive && activeBox === 2 && activeQuestion >= 1 && box2ActiveTeamIdx === i;
-      const isBox3Turn = !nadiaActive && activeBox === 3 && activeQuestion >= 1 && passwordActiveTeamIdx === i;
+      const isBox2Turn = !nadiaActive && activeModule === 'classifiche' && activeQuestion >= 1 && box2ActiveTeamIdx === i;
+      const isBox3Turn = !nadiaActive && activeModule === 'password' && activeQuestion >= 1 && passwordActiveTeamIdx === i;
       const isBox5Booked =
-        !nadiaActive && activeBox === 5 && activeQuestion === 1 && finaleBookedTeam !== null && finaleBookedTeam - 1 === i;
+        !nadiaActive && activeModule === 'finale_squadre' && activeQuestion === 1 && finaleBookedTeam !== null && finaleBookedTeam - 1 === i;
 
       const isBooked = isNadiaBooked || isBox1Booked || isBox5Booked;
       const isTurn = isBox2Turn || isBox3Turn;
@@ -495,7 +505,7 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
     nadiaBookedTeam,
     nadiaExcludedTeams,
     nadiaAssignedTeam,
-    activeBox,
+    activeModule,
     activeQuestion,
     box1BookedTeam,
     box1ExcludedTeams,
@@ -543,24 +553,19 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
       };
     }
 
-    const defaultBoxTitles: Record<number, string> = {
-      1: setup?.gioco1?.titolo || 'Il mio nome è nessuno',
-      2: setup?.gioco2?.titolo || 'La Scalata dei Cristalli',
-      3: setup?.gioco3?.titolo || 'Password & Bussolotti',
-      4: setup?.gioco4?.titolo || "L'Ultimo Colpo",
-      5: setup?.gioco5?.titolo || 'Scontro Finale',
-    };
-
-    const gTitle = defaultBoxTitles[activeBox] || `Gioco ${activeBox}`;
+    const meta = activeSlot ? getModuleMeta(activeSlot.moduleType) : null;
+    const gTitle = activeSlot?.titolo || meta?.name || `Gioco ${activeBox}`;
     let qLabel = `Domanda ${activeQuestion}`;
 
     if (activeQuestion === 0) {
       qLabel = "Mappa dell'Isola & Regole";
-    } else if (activeBox === 3) {
+    } else if (activeModule === 'password') {
       qLabel = `Manche ${activeQuestion} di 3`;
-    } else if (activeBox === 4) {
+    } else if (activeModule === 'frase_tempo') {
       qLabel = `Frase ${activePhraseIndex + 1}`;
-    } else if (activeBox === 5) {
+    } else if (activeModule === 'cruciverba') {
+      qLabel = `Cruciverba Livello ${activeQuestion}`;
+    } else if (activeModule === 'finale_squadre') {
       qLabel = activeQuestion === 2 ? 'Titoli di Coda' : 'Scontro Finale — Bonus Attivi';
     }
 
@@ -570,7 +575,7 @@ function BroadcastContent({ variant }: BroadcastViewProps) {
       gameTitle: gTitle,
       questionLabel: qLabel,
     };
-  }, [setup, nadiaActive, activeBox, activeQuestion, activePhraseIndex]);
+  }, [setup, nadiaActive, activeBox, activeSlot, activeModule, activeQuestion, activePhraseIndex]);
 
   const stageTransformStyle: React.CSSProperties = {
     width: BROADCAST_CANVAS.width,

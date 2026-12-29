@@ -37,6 +37,13 @@ import {
   buildScalettaFromSetupState,
   resolveCurrentScalettaItemId,
 } from '../lib/scalettaUtils';
+import {
+  getModuleMeta,
+  getSlotQuestionCount,
+  resolveGameSlots,
+  type CruciverbaSlotSetup,
+  type CustomQuizSlotSetup,
+} from '../lib/gameRegistry';
 
 function syncLocalStorageKeyNow(key: string, value: unknown) {
   const stringified = JSON.stringify(value);
@@ -184,87 +191,80 @@ export function getSlideForBoxQuestion(
     };
   }
 
+  const gameSlots = resolveGameSlots(setupState);
+  const slot = boxNum >= 1 ? gameSlots[boxNum - 1] : undefined;
+  if (!slot) {
+    return { id: `box${boxNum}_q${questionNum}`, type: 'empty' };
+  }
+  const slotMeta = getModuleMeta(slot.moduleType);
+  const slotData = slot.data || {};
+  const slotTitle = slot.titolo || slotData.titolo || slotMeta.name;
+
   // Mappa dell'Isola e Video Spiegazione specifico per ciascun gioco (prima della domanda 1)
   if (questionNum === 0) {
-    const boxTitles: Record<number, string> = {
-      1: `BOX 1 — ${setupState.gioco1?.titolo || 'Il mio nome è nessuno'}`,
-      2: `BOX 2 — ${setupState.gioco2?.titolo || 'Classifiche'}`,
-      3: `BOX 3 — ${setupState.gioco3?.titolo || 'Password & Bussolotti'}`,
-      4: `BOX 4 — ${setupState.gioco4?.titolo || 'Frase Tempo'}`,
-      5: `BOX 5 — ${setupState.gioco5?.titolo || 'Finale a Squadre'}`,
+    const defaultSfondiByModule: Record<string, string> = {
+      nessuno: '/Mappa/spiegazione_box1_ambientazione.jpg',
+      classifiche: '/Icone/sfondi/sfondo_box2_cristalli.jpg',
+      password: '/Icone/sfondi/sfondo_box3_forzieri.jpg',
+      frase_tempo: '/Icone/sfondi/sfondo_box4_orologi_tempo.jpg',
+      finale_squadre: '/Icone/sfondi/sfondo_box5_arena_acqua.jpg',
+      cruciverba: '',
+      custom_quiz: '',
     };
-    const boxVideos: Record<number, string> = {
-      1: setupState.gioco1?.videoSpiegazione || '',
-      2: setupState.gioco2?.videoSpiegazione || '',
-      3: setupState.gioco3?.videoSpiegazione || '',
-      4: (setupState.gioco4 as any)?.videoSpiegazione || '',
-      5: (setupState.gioco5 as any)?.videoSpiegazione || '',
+    const defaultAudiosByModule: Record<string, string> = {
+      nessuno: '/Audio/Spiegazioni/Spiegazione_box1.mp3',
+      classifiche: '/Audio/Spiegazioni/Spiegazione_box2.mp3',
+      password: '/Audio/Spiegazioni/Spiegazione_box3.mp3',
+      frase_tempo: '/Audio/Spiegazioni/Spiegazione_box4.mp3',
+      finale_squadre: '/Audio/Spiegazioni/Spiegazione_box5.mp3',
+      cruciverba: '',
+      custom_quiz: '',
     };
-    const boxSfondi: Record<number, string> = {
-      1: (() => {
-        const sf = setupState.gioco1?.sfondoSpiegazione;
-        return sf && !/\.(m4a|mp3|wav|ogg|aac)($|\?)/i.test(sf) ? sf : '/Mappa/spiegazione_box1_ambientazione.jpg';
-      })(),
-      2: (() => {
-        const sf = setupState.gioco2?.sfondoSpiegazione;
-        return sf && !/\.(m4a|mp3|wav|ogg|aac)($|\?)/i.test(sf) ? sf : '/Icone/sfondi/sfondo_box2_cristalli.jpg';
-      })(),
-      3: (() => {
-        const sf = setupState.gioco3?.sfondoSpiegazione;
-        return sf && !/\.(m4a|mp3|wav|ogg|aac)($|\?)/i.test(sf) ? sf : '/Icone/sfondi/sfondo_box3_forzieri.jpg';
-      })(),
-      4: (() => {
-        const sf = (setupState.gioco4 as any)?.sfondoSpiegazione;
-        return sf && !/\.(m4a|mp3|wav|ogg|aac)($|\?)/i.test(sf) ? sf : '/Icone/sfondi/sfondo_box4_orologi_tempo.jpg';
-      })(),
-      5: (() => {
-        const sf = (setupState.gioco5 as any)?.sfondoSpiegazione;
-        return sf && !/\.(m4a|mp3|wav|ogg|aac)($|\?)/i.test(sf) ? sf : '/Icone/sfondi/sfondo_box5_arena_acqua.jpg';
-      })(),
-    };
-    const boxAudios: Record<number, string> = {
-      1: setupState.gioco1?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box1.mp3',
-      2: setupState.gioco2?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box2.mp3',
-      3: setupState.gioco3?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box3.mp3',
-      4: (setupState.gioco4 as any)?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box4.mp3',
-      5: (setupState.gioco5 as any)?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box5.mp3',
-    };
-    const boxTransitionAudios: Record<number, string> = {
-      1: setupState.gioco1?.audioTransizione || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
-      2: setupState.gioco2?.audioTransizione || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
-      3: setupState.gioco3?.audioTransizione || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
-      4: (setupState.gioco4 as any)?.audioTransizione || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
-      5: (setupState.gioco5 as any)?.audioTransizione || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3',
-    };
-    const currentVideo = boxVideos[boxNum] || '';
-    const currentSfondo = boxSfondi[boxNum] || '';
-    const currentAudio = boxAudios[boxNum] || '';
-    const currentTransitionAudio = boxTransitionAudios[boxNum] || '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3';
+    const rawSf = slotData.sfondoSpiegazione;
+    const currentSfondo =
+      rawSf === ''
+        ? ''
+        : rawSf && !/\.(m4a|mp3|wav|ogg|aac)($|\?)/i.test(rawSf)
+          ? rawSf
+          : defaultSfondiByModule[slot.moduleType] || '';
+    const currentVideo = slotData.videoSpiegazione || '';
+    const currentAudio =
+      slotData.audioSpiegazione !== undefined
+        ? slotData.audioSpiegazione
+        : defaultAudiosByModule[slot.moduleType] || '';
+    const currentTransitionAudio =
+      slotData.audioTransizione !== undefined
+        ? slotData.audioTransizione
+        : '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3';
+
     return {
       id: `box${boxNum}_mappa_spiegazione`,
       type: 'mappa_torneo',
       data: {
         boxNum,
+        moduleType: slot.moduleType,
+        phase: slot.phase,
+        regoleDescrizione: slotData.regoleDescrizione || slotMeta.description,
         src: currentVideo,
         videoUrl: currentVideo,
         sfondoSpiegazione: currentSfondo,
         audioSpiegazione: currentAudio,
         audioTransizione: currentTransitionAudio,
-        titolo: boxTitles[boxNum] || `BOX ${boxNum}`,
-        titoloGioco: (setupState as any)[`gioco${boxNum}`]?.titolo,
-        sottotitolo: `Mappa dell'Isola e Spiegazione Regole`,
+        titolo: `BOX ${boxNum} — ${slotTitle}`,
+        titoloGioco: slotTitle,
+        sottotitolo: slot.sottotitolo || slotData.sottotitolo || `Mappa dell'Isola e Spiegazione Regole`,
         slideId: `box${boxNum}_mappa_spiegazione`,
-        notePresentatore: `Mappa dell'Isola e Spiegazione per ${boxTitles[boxNum] || `Box ${boxNum}`}`,
+        notePresentatore: `Mappa dell'Isola e Spiegazione per BOX ${boxNum} — ${slotTitle}`,
       },
     };
   }
 
-  if (boxNum === 1) {
-    const q1 = setupState.gioco1?.questions?.[questionNum] || createDefaultGioco1Question();
-    const sf = q1.sfondo || setupState.gioco1?.sfondoGenerale || '/Icone/sfondi/sfondo_box1_foresta_musicale.jpg';
+  if (slot.moduleType === 'nessuno') {
+    const q1 = slotData.questions?.[questionNum] || createDefaultGioco1Question();
+    const sf = q1.sfondo || slotData.sfondoGenerale || '/Icone/sfondi/sfondo_box1_foresta_musicale.jpg';
     if (q1.tipo === 'canzone') {
       const data = {
-        titoloGioco: setupState.gioco1?.titolo || 'Il mio nome è nessuno',
+        titoloGioco: slotTitle,
         indizi: [
           { id: 1, color: '#009200', text: q1.canzone.indizi[0] || '' },
           { id: 2, color: '#FF0000', text: q1.canzone.indizi[1] || '' },
@@ -272,41 +272,11 @@ export function getSlideForBoxQuestion(
           { id: 4, color: '#FE7507', text: q1.canzone.indizi[3] || '' },
         ],
         strumenti: [
-          {
-            step: 1,
-            nome: 'Strumento 1',
-            icona: 'nessuno_musicale/Icona di base.svg',
-            audio: q1.canzone.audioFiles[0] || '',
-            posizione: 'top-[33.98%] left-[1.87%]',
-          },
-          {
-            step: 3,
-            nome: 'Strumento 2',
-            icona: 'nessuno_musicale/Icona di base.svg',
-            audio: q1.canzone.audioFiles[1] || '',
-            posizione: 'top-[49.25%] left-[21.09%]',
-          },
-          {
-            step: 5,
-            nome: 'Strumento 3',
-            icona: 'nessuno_musicale/Icona di base.svg',
-            audio: q1.canzone.audioFiles[2] || '',
-            posizione: 'top-[18.56%] left-[48.12%]',
-          },
-          {
-            step: 7,
-            nome: 'Strumento 4',
-            icona: 'nessuno_musicale/Icona di base.svg',
-            audio: q1.canzone.audioFiles[3] || '',
-            posizione: 'top-[49.25%] left-[71.87%]',
-          },
-          {
-            step: 9,
-            nome: 'Strumento 5',
-            icona: 'nessuno_musicale/Icona di base.svg',
-            audio: q1.canzone.audioFiles[4] || '',
-            posizione: 'top-[79.94%] left-[91.51%]',
-          },
+          { step: 1, nome: 'Strumento 1', icona: 'nessuno_musicale/Icona di base.svg', audio: q1.canzone.audioFiles[0] || '', posizione: 'top-[33.98%] left-[1.87%]' },
+          { step: 3, nome: 'Strumento 2', icona: 'nessuno_musicale/Icona di base.svg', audio: q1.canzone.audioFiles[1] || '', posizione: 'top-[49.25%] left-[21.09%]' },
+          { step: 5, nome: 'Strumento 3', icona: 'nessuno_musicale/Icona di base.svg', audio: q1.canzone.audioFiles[2] || '', posizione: 'top-[18.56%] left-[48.12%]' },
+          { step: 7, nome: 'Strumento 4', icona: 'nessuno_musicale/Icona di base.svg', audio: q1.canzone.audioFiles[3] || '', posizione: 'top-[49.25%] left-[71.87%]' },
+          { step: 9, nome: 'Strumento 5', icona: 'nessuno_musicale/Icona di base.svg', audio: q1.canzone.audioFiles[4] || '', posizione: 'top-[79.94%] left-[91.51%]' },
         ],
         soluzione: {
           titolo: q1.canzone.titolo || 'Titolo',
@@ -317,10 +287,10 @@ export function getSlideForBoxQuestion(
         sfondo: sf,
         notePresentatore: q1.notePresentatore || '',
       };
-      return { id: `box1_q${questionNum}`, type: 'music', data };
+      return { id: `box${boxNum}_q${questionNum}`, type: 'music', data };
     } else {
       const data = {
-        titoloGioco: setupState.gioco1?.titolo || 'Il mio nome è nessuno',
+        titoloGioco: slotTitle,
         sfondo: sf,
         immagineSegreta: q1.immagine.immagineJpg || '',
         audio: q1.immagine.confermaAudio || '',
@@ -338,13 +308,13 @@ export function getSlideForBoxQuestion(
         griglia: { colonne: 10, righe: 10, puntoFocale: { colonna: 5, riga: 5 }, seme: q1.immagine.grigliaSeme ?? 1 },
         notePresentatore: q1.notePresentatore || '',
       };
-      return { id: `box1_q${questionNum}`, type: 'img', data };
+      return { id: `box${boxNum}_q${questionNum}`, type: 'img', data };
     }
   }
 
-  if (boxNum === 2) {
-    const q2 = setupState.gioco2?.questions?.[questionNum] || createDefaultGioco2Question();
-    const sf = q2.sfondo || setupState.gioco2?.sfondoGenerale || '/Icone/sfondi/sfondo_box2_cristalli.jpg';
+  if (slot.moduleType === 'classifiche') {
+    const q2 = slotData.questions?.[questionNum] || createDefaultGioco2Question();
+    const sf = q2.sfondo || slotData.sfondoGenerale || '/Icone/sfondi/sfondo_box2_cristalli.jpg';
     if (q2.tipo === 'canzone') {
       const data = {
         titolo: q2.canzone.domanda || q2.canzone.titolo || 'Classifica Musicale',
@@ -365,7 +335,7 @@ export function getSlideForBoxQuestion(
         })),
         notePresentatore: q2.notePresentatore || '',
       };
-      return { id: `box2_q${questionNum}`, type: 'classifica_musicale', data };
+      return { id: `box${boxNum}_q${questionNum}`, type: 'classifica_musicale', data };
     } else {
       const data = {
         titolo: q2.immagine.domanda || q2.immagine.soluzioneTesto || 'Classifica Immagine',
@@ -378,20 +348,20 @@ export function getSlideForBoxQuestion(
         sfondo: sf,
         immagineSegreta: q2.immagine.immagineJpg || '',
         audio: q2.immagine.soluzioneAudio || '',
-        elementi: (q2.immagine.lista10 || []).map((txt, i) => ({
+        elementi: (q2.immagine.lista10 || []).map((txt: string, i: number) => ({
           posizione: i + 1,
           testo: txt || `Voce ${i + 1}`,
         })),
         notePresentatore: q2.notePresentatore || '',
       };
-      return { id: `box2_q${questionNum}`, type: 'classifica', data };
+      return { id: `box${boxNum}_q${questionNum}`, type: 'classifica', data };
     }
   }
 
-  if (boxNum === 3) {
+  if (slot.moduleType === 'password') {
     const defaultData = cloneDefaultData('password_squadre') as any;
     const setupManches = [1, 2, 3].map((num) => {
-      const q = setupState.gioco3?.questions?.[num];
+      const q = slotData.questions?.[num];
       if (!q) return null;
       const defManche = defaultData.manches?.[num - 1] || {};
       const rawSuggerimenti = (q.suggerimenti && Array.isArray(q.suggerimenti)) ? q.suggerimenti : [];
@@ -424,20 +394,24 @@ export function getSlideForBoxQuestion(
       const defaultSfondo = defaultSfondi[num - 1] || '/Icone/sfondi/3_1_superereoi.png';
       const defaultMusicaIntro = defaultMusica[num - 1] || '';
 
-      const effectiveSfondo = (!q.sfondo || q.sfondo.toLowerCase().includes('password'))
-        ? defaultSfondo
-        : q.sfondo;
-      const effectiveMusicaIntro = (q.musicaIntro !== undefined && q.musicaIntro !== null && q.musicaIntro !== '')
-        ? q.musicaIntro
-        : defaultMusicaIntro;
+      const effectiveSfondo =
+        q.sfondo === undefined
+          ? (slotData.sfondoGenerale || defaultSfondo)
+          : q.sfondo.toLowerCase().includes('password')
+            ? (slotData.sfondoGenerale || defaultSfondo)
+            : (q.sfondo || slotData.sfondoGenerale || '');
+      const effectiveMusicaIntro =
+        q.musicaIntro !== undefined && q.musicaIntro !== null
+          ? q.musicaIntro
+          : defaultMusicaIntro;
 
       return {
         sfondo: effectiveSfondo,
         musicaIntro: effectiveMusicaIntro,
-        squadra1: [q.squadra1[0].parola, q.squadra1[1].parola, q.squadra1[2].parola].map(w => w.toUpperCase()),
-        squadra2: [q.squadra2[0].parola, q.squadra2[1].parola, q.squadra2[2].parola].map(w => w.toUpperCase()),
-        squadra3: [q.squadra3[0].parola, q.squadra3[1].parola, q.squadra3[2].parola].map(w => w.toUpperCase()),
-        altre: [q.parolaBomba, q.paroleNulle[0], q.paroleNulle[1]].map(w => w.toUpperCase()),
+        squadra1: [q.squadra1[0].parola, q.squadra1[1].parola, q.squadra1[2].parola].map((w: string) => w.toUpperCase()),
+        squadra2: [q.squadra2[0].parola, q.squadra2[1].parola, q.squadra2[2].parola].map((w: string) => w.toUpperCase()),
+        squadra3: [q.squadra3[0].parola, q.squadra3[1].parola, q.squadra3[2].parola].map((w: string) => w.toUpperCase()),
+        altre: [q.parolaBomba, q.paroleNulle[0], q.paroleNulle[1]].map((w: string) => w.toUpperCase()),
         suggerimenti,
         bussolotti: (() => {
           const oldB = defaultData.manches[num - 1]?.bussolotti || {
@@ -447,25 +421,21 @@ export function getSlideForBoxQuestion(
           };
 
           const immagine_premio = q.bussolotti?.immagine_premio || oldB.immagine_premio || "/Icone/premio_bonus.png";
-          
           let schede_2_posto = q.bussolotti?.schede_2_posto;
           if (!schede_2_posto) {
             schede_2_posto = ['vuoto', 'vuoto', 'vuoto'];
             const pos2 = oldB.posizione_premio_2_posto ?? 0;
             schede_2_posto[pos2] = 'bonus';
           }
-
           let schede_3_posto = q.bussolotti?.schede_3_posto;
           if (!schede_3_posto) {
             schede_3_posto = ['vuoto', 'vuoto', 'vuoto', 'vuoto', 'bonus'];
             const pos3 = oldB.posizione_premio_3_posto ?? 4;
             schede_3_posto[pos3] = 'bonus';
           }
-
           const immagine_premio_squadra1 = q.bussolotti?.immagine_premio_squadra1 || oldB.immagine_premio_squadra1 || '';
           const immagine_premio_squadra2 = q.bussolotti?.immagine_premio_squadra2 || oldB.immagine_premio_squadra2 || '';
           const immagine_premio_squadra3 = q.bussolotti?.immagine_premio_squadra3 || oldB.immagine_premio_squadra3 || '';
-
           return {
             immagine_premio,
             immagine_premio_squadra1,
@@ -481,59 +451,59 @@ export function getSlideForBoxQuestion(
 
     const data = {
       manches: setupManches.length > 0 ? setupManches : defaultData.manches,
-      notePresentatore: setupState.gioco3?.questions?.[questionNum]?.notePresentatore || '',
-      sfondoSpiegazione: setupState.gioco3?.sfondoSpiegazione || '/Icone/sfondi/sfondo_box3_forzieri.jpg',
+      notePresentatore: slotData.questions?.[questionNum]?.notePresentatore || '',
+      sfondoSpiegazione: slotData.sfondoSpiegazione || '/Icone/sfondi/sfondo_box3_forzieri.jpg',
     };
     return { id: 'password_squadre', type: 'password_squadre', data };
   }
 
-  if (boxNum === 4) {
+  if (slot.moduleType === 'frase_tempo') {
     const defaultData = cloneDefaultData('gioco_frase_tempo') as any;
-    const frasi = (setupState.gioco4?.frasi && setupState.gioco4.frasi.length > 0)
-      ? setupState.gioco4.frasi.map(frase => {
+    const frasi = (slotData.frasi && slotData.frasi.length > 0)
+      ? slotData.frasi.map((frase: any) => {
           const item = normalizeFraseTempoItem(frase);
           return {
             ...item,
-            sfondo: item.sfondo || setupState.gioco4.sfondoGenerale || ''
+            sfondo: item.sfondo || slotData.sfondoGenerale || ''
           };
         })
       : defaultData.frasi.map((frase: any) => {
           const item = normalizeFraseTempoItem(frase);
           return {
             ...item,
-            sfondo: item.sfondo || setupState.gioco4.sfondoGenerale || ''
+            sfondo: item.sfondo || slotData.sfondoGenerale || ''
           };
         });
-    return { 
-      id: `box4_q${questionNum}`, 
-      type: 'gioco_frase_tempo', 
-      data: { ...defaultData, frasi, currentPhraseIndex: questionNum - 1 } 
+    return {
+      id: `box${boxNum}_q${questionNum}`,
+      type: 'gioco_frase_tempo',
+      data: { ...defaultData, frasi, currentPhraseIndex: questionNum - 1 }
     };
   }
 
-  if (boxNum === 5) {
+  if (slot.moduleType === 'finale_squadre') {
     if (questionNum === 2) {
-      const tc = setupState.gioco5?.titoliDiCoda || createDefaultTitoliDiCodaSetup();
+      const tc = slotData.titoliDiCoda || createDefaultTitoliDiCodaSetup();
       if (tc.modalita === 'video') {
         return {
-          id: 'box5_titoli_coda',
+          id: `box${boxNum}_titoli_coda`,
           type: 'video',
           data: {
             src: tc.videoUrl || '',
             videoUrl: tc.videoUrl || '',
             titolo: tc.titolo || 'TITOLI DI CODA',
             sottotitolo: tc.sottotitolo || 'Ringraziamenti & Collaboratori',
-            slideId: 'box5_titoli_coda',
+            slideId: `box${boxNum}_titoli_coda`,
             notePresentatore: 'Video Titoli di Coda di fine serata',
           },
         };
       }
       return {
-        id: 'box5_titoli_coda',
+        id: `box${boxNum}_titoli_coda`,
         type: 'titoli_coda',
         data: {
           ...tc,
-          slideId: 'box5_titoli_coda',
+          slideId: `box${boxNum}_titoli_coda`,
           notePresentatore: 'Titoli di Coda automatici generati dal Setup',
         },
       };
@@ -543,13 +513,70 @@ export function getSlideForBoxQuestion(
       id: 'finale_squadre',
       type: 'finale_squadre',
       data: {
-        title: (setupState as any).gioco5?.titolo || 'Finale Squadre',
-        subtitle: (setupState as any).gioco5?.sottotitolo || 'Box 5',
-        sfondo: (setupState as any).gioco5?.sfondoGenerale || '/sfondo_finale_acqua.jpg',
-        numeroDomande: (setupState as any).gioco5?.numeroDomande || 15,
-        domande: (setupState as any).gioco5?.domande || [],
-        audioCoppa: (setupState as any).gioco5?.audioCoppa || ''
+        title: slotTitle,
+        subtitle: slot.sottotitolo || slotData.sottotitolo || `Box ${boxNum}`,
+        sfondo: slotData.sfondoGenerale !== undefined ? slotData.sfondoGenerale : '/sfondo_finale_acqua.jpg',
+        numeroDomande: slotData.numeroDomande ?? (slotData.domande?.length || 15),
+        domande: slotData.domande || [],
+        audioCoppa: slotData.audioCoppa || ''
       }
+    };
+  }
+
+  if (slot.moduleType === 'cruciverba') {
+    const crucData = slotData as CruciverbaSlotSetup;
+    const rawLevels = Array.isArray(crucData?.livelli) ? crucData.livelli : [];
+    const mappedLevels = rawLevels.map((lv) => {
+      const entries = Array.isArray(lv.parole) ? lv.parole : [];
+      return {
+        tema: lv.tema || slotTitle,
+        sfondo: lv.sfondo || crucData.sfondoGenerale || '',
+        parole: entries.map((e: any) => (typeof e === 'string' ? e : e?.parola || '')).filter((w: string) => w.trim().length > 0),
+        definizioni: entries
+          .filter((e: any) => (typeof e === 'string' ? e : e?.parola || '').trim().length > 0)
+          .map((e: any) => (typeof e === 'string' ? '' : e?.definizione || '')),
+      };
+    });
+    const levelIdx = Math.max(0, Math.min(questionNum - 1, Math.max(0, mappedLevels.length - 1)));
+    const notePresentatore = rawLevels[levelIdx]?.notePresentatore || '';
+    return {
+      id: `box${boxNum}_q${questionNum}`,
+      type: 'cruciverba',
+      data: {
+        slideId: `box${boxNum}_q${questionNum}`,
+        startLevelIndex: levelIdx,
+        livelli: mappedLevels,
+        notePresentatore,
+      },
+    };
+  }
+
+  if (slot.moduleType === 'custom_quiz') {
+    const cqData = slotData as CustomQuizSlotSetup;
+    const domande = Array.isArray(cqData?.domande) ? cqData.domande : [];
+    const qItem = domande[Math.max(0, Math.min(questionNum - 1, Math.max(0, domande.length - 1)))];
+    return {
+      id: `box${boxNum}_q${questionNum}`,
+      type: 'custom_quiz',
+      data: {
+        slideId: `box${boxNum}_q${questionNum}`,
+        titoloGioco: slotTitle,
+        sottotitoloGioco: slot.sottotitolo || cqData.sottotitolo || '',
+        modalita: qItem?.modalita || 'multiple_choice',
+        domanda: qItem?.domanda || '',
+        categoria: qItem?.categoria || '',
+        opzioni: qItem?.opzioni || ['', '', '', ''],
+        rispostaCorrettaIdx: qItem?.rispostaCorrettaIdx ?? 0,
+        rispostaAperta: qItem?.rispostaAperta || '',
+        indizi: qItem?.indizi || [],
+        mediaUrl: qItem?.mediaUrl || '',
+        sfondo: qItem?.sfondo || cqData.sfondoGenerale || '',
+        punti: qItem?.punti ?? cqData.puntiDefault ?? 1000,
+        timerSecondi: qItem?.timerSecondi ?? cqData.timerDefault ?? 0,
+        notePresentatore: qItem?.notePresentatore || '',
+        questionNumber: questionNum,
+        totalQuestions: Math.max(1, domande.length),
+      },
     };
   }
 
@@ -692,13 +719,18 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     return stored ? parseInt(stored) : 0;
   });
 
+  const gameSlots = useMemo(() => resolveGameSlots(setupState), [setupState]);
+  const totalBoxes = gameSlots.length;
+  const activeSlot = activeBox >= 1 ? gameSlots[activeBox - 1] || null : null;
+  const activeModule = activeSlot?.moduleType || null;
+
   useEffect(() => {
     const handleStorageChange = () => {
       const stored = localStorage.getItem('password_current_manche');
       if (stored !== null) {
         const mancheVal = parseInt(stored);
         setPasswordManche(mancheVal);
-        if (activeBox === 3 && activeQuestion > 0 && activeQuestion !== mancheVal + 1) {
+        if (activeModule === 'password' && activeQuestion > 0 && activeQuestion !== mancheVal + 1) {
           if (localStorage.getItem('playstate_nadia_active') === 'true') {
             clearNadiaStorageNow();
           }
@@ -712,11 +744,11 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('local-storage-update', handleStorageChange);
     };
-  }, [activeBox, activeQuestion]);
+  }, [activeModule, activeQuestion]);
 
-  // Sincronizza activeQuestion -> password_current_manche quando si cliccano i quadratini nel BOX 3
+  // Sincronizza activeQuestion -> password_current_manche quando si cliccano i quadratini in un Box Password
   useEffect(() => {
-    if (activeBox === 3 && activeQuestion > 0) {
+    if (activeModule === 'password' && activeQuestion > 0) {
       const targetManche = activeQuestion - 1;
       const stored = localStorage.getItem('password_current_manche');
       const currentStoredManche = stored !== null ? parseInt(stored, 10) : -1;
@@ -724,11 +756,11 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
         handlePasswordMancheSelect(targetManche);
       }
     }
-  }, [activeBox, activeQuestion]);
+  }, [activeModule, activeQuestion]);
 
-  // Prima dell'avvio effettivo del Box 3, mantiene allineata la squadra di partenza con la squadra in svantaggio
+  // Prima dell'avvio effettivo di un Box Password, mantiene allineata la squadra di partenza con la squadra in svantaggio
   useEffect(() => {
-    if (activeBox !== 3 || activeQuestion <= 0) return;
+    if (activeModule !== 'password' || activeQuestion <= 0) return;
     if (localStorage.getItem(PASSWORD_STARTER_LOCKED_KEY) === 'true') return;
     const mancheIndex = activeQuestion - 1;
     if (localStorage.getItem(`password_current_team_m${mancheIndex}`)) return;
@@ -1627,12 +1659,12 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     }
   }, [activeBox, activeQuestion, stopNadiaAudio, stopMaxAudio, handleCloseNadia, handleCloseMax, nadiaActive, maxActive]);
 
-  const box1QuestionKeys = Object.keys(setupState.gioco1?.questions || {}).map(Number);
-  const numBox1Questions = Math.max(10, box1QuestionKeys.length > 0 ? Math.max(...box1QuestionKeys) : 10);
-  const box2QuestionKeys = Object.keys(setupState.gioco2?.questions || {}).map(Number);
-  const numBox2Questions = Math.max(6, box2QuestionKeys.length > 0 ? Math.max(...box2QuestionKeys) : 6);
-  const numBox4Questions = Math.max(1, (setupState.gioco4?.frasi && setupState.gioco4.frasi.length > 0) ? setupState.gioco4.frasi.length : 2);
-  const maxQuestionsForBox = activeBox === 0 ? 7 : activeBox === 1 ? numBox1Questions : activeBox === 2 ? numBox2Questions : activeBox === 3 ? 3 : activeBox === 4 ? numBox4Questions : 2;
+  const getMaxQuestionsForSlotBox = (bNum: number) => {
+    if (bNum === 0) return 7;
+    const targetSlot = gameSlots[bNum - 1];
+    return targetSlot ? getSlotQuestionCount(targetSlot) : 1;
+  };
+  const maxQuestionsForBox = getMaxQuestionsForSlotBox(activeBox);
 
   const handleNext = () => {
     blurFocusedButton();
@@ -1650,7 +1682,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     if (activeBox === 0) {
       if (activeQuestion < 7) {
         setActiveQuestion(activeQuestion + 1);
-      } else {
+      } else if (totalBoxes >= 1) {
         // Pass to Box 1, starting with Video Spiegazione (q = 0)
         setActiveBox(1);
         setActiveQuestion(0);
@@ -1658,7 +1690,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
     } else {
       if (activeQuestion === 0) {
         // From Video Spiegazione to Question 1
-        if (activeBox === 1) {
+        if (activeModule === 'nessuno') {
           setIsBox1Transitioning(true);
           setTimeout(() => {
             setActiveQuestion(1);
@@ -1667,20 +1699,20 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
           return;
         }
         setActiveQuestion(1);
-        if (activeBox === 4) {
+        if (activeModule === 'frase_tempo') {
           setActivePhraseIndex(0);
         }
       } else if (activeQuestion < maxQuestionsForBox) {
         const nextQ = activeQuestion + 1;
         setActiveQuestion(nextQ);
-        if (activeBox === 4) {
+        if (activeModule === 'frase_tempo') {
           setActivePhraseIndex(nextQ - 1);
         }
-      } else if (activeBox < 5) {
+      } else if (activeBox < totalBoxes) {
         const nextB = activeBox + 1;
         setActiveBox(nextB);
         setActiveQuestion(0);
-        if (nextB === 4) {
+        if (gameSlots[nextB - 1]?.moduleType === 'frase_tempo') {
           setActivePhraseIndex(0);
         }
       }
@@ -1708,7 +1740,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
       if (activeQuestion > 1) {
         const prevQ = activeQuestion - 1;
         setActiveQuestion(prevQ);
-        if (activeBox === 4) {
+        if (activeModule === 'frase_tempo') {
           setActivePhraseIndex(prevQ - 1);
         }
       } else if (activeQuestion === 1) {
@@ -1721,10 +1753,10 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
           setActiveQuestion(7);
         } else {
           const prevBox = activeBox - 1;
-          const prevMax = prevBox === 1 ? 10 : prevBox === 2 ? 6 : prevBox === 3 ? 3 : prevBox === 4 ? numBox4Questions : 2;
+          const prevMax = getMaxQuestionsForSlotBox(prevBox);
           setActiveBox(prevBox);
           setActiveQuestion(prevMax);
-          if (prevBox === 4) {
+          if (gameSlots[prevBox - 1]?.moduleType === 'frase_tempo') {
             setActivePhraseIndex(prevMax - 1);
           }
         }
@@ -1847,35 +1879,40 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
             <WebSerialManager activeSlideId={activeSlide.id} activeSlideType={activeSlide.type} />
           </div>
 
-          {/* Active Box Selector */}
-          <div className="flex items-center gap-2">
-            {[0, 1, 2, 3, 4, 5].map((boxNum) => (
-              <button
-                key={boxNum}
-                type="button"
-                onClick={() => {
-                  blurFocusedButton();
-                  if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
-                    handleCloseNadia();
-                  } else {
-                    stopNadiaAudio();
-                    sendSerialReset();
-                  }
-                  setActiveBox(boxNum);
-                  setActiveQuestion(boxNum === 0 ? 1 : 0);
-                  if (boxNum === 4) {
-                    setActivePhraseIndex(0);
-                  }
-                }}
-                className={`px-3 py-1 text-xs font-bold rounded-lg border transition-all ${
-                  activeBox === boxNum
-                    ? 'bg-[#d24726] border-[#d24726] text-white shadow-lg shadow-[#d24726]/30'
-                    : 'bg-white/5 border-white/10 text-white/60 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                BOX {boxNum}
-              </button>
-            ))}
+          {/* Active Box Selector (dinamico in base ai giochi configurati nel Setup) */}
+          <div className="flex items-center gap-1.5 overflow-x-auto max-w-[42vw]">
+            {[0, ...gameSlots.map((_, idx) => idx + 1)].map((boxNum) => {
+              const targetSlot = boxNum >= 1 ? gameSlots[boxNum - 1] : null;
+              const targetMeta = targetSlot ? getModuleMeta(targetSlot.moduleType) : null;
+              return (
+                <button
+                  key={boxNum}
+                  type="button"
+                  title={targetSlot ? `BOX ${boxNum} — ${targetSlot.titolo || targetMeta?.name}` : 'BOX 0 — Introduzione'}
+                  onClick={() => {
+                    blurFocusedButton();
+                    if (nadiaActive || localStorage.getItem('playstate_nadia_active') === 'true') {
+                      handleCloseNadia();
+                    } else {
+                      stopNadiaAudio();
+                      sendSerialReset();
+                    }
+                    setActiveBox(boxNum);
+                    setActiveQuestion(boxNum === 0 ? 1 : 0);
+                    if (targetSlot?.moduleType === 'frase_tempo') {
+                      setActivePhraseIndex(0);
+                    }
+                  }}
+                  className={`px-2.5 py-1 text-xs font-bold rounded-lg border transition-all whitespace-nowrap cursor-pointer ${
+                    activeBox === boxNum
+                      ? 'bg-[#d24726] border-[#d24726] text-white shadow-lg shadow-[#d24726]/30'
+                      : 'bg-white/5 border-white/10 text-white/60 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  BOX {boxNum}
+                </button>
+              );
+            })}
           </div>
         </header>
 
@@ -1919,7 +1956,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                   ))}
                 </div>
               </>
-            ) : activeBox === 4 ? (
+            ) : activeModule === 'frase_tempo' ? (
               <>
                 <span className="text-xs font-semibold text-white/50">Seleziona Frase:</span>
                 <div className="flex items-center gap-1.5 overflow-x-auto py-1">
@@ -1970,7 +2007,7 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                   ))}
                 </div>
               </>
-            ) : activeBox === 5 ? (
+            ) : activeModule === 'finale_squadre' ? (
               <>
                 <span className="text-xs font-semibold text-white/50">Fase Finale:</span>
                 <div className="flex items-center gap-2 overflow-x-auto py-1">
@@ -2103,14 +2140,14 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
             <button
               type="button"
               onClick={handleNext}
-              disabled={activeBox === 5 && activeQuestion >= maxQuestionsForBox}
+              disabled={(activeBox >= totalBoxes && totalBoxes > 0 && activeQuestion >= maxQuestionsForBox) || (activeBox === 0 && totalBoxes === 0 && activeQuestion >= 7)}
               className="px-4 py-1 text-xs font-bold bg-[#d24726] hover:bg-[#e85a38] disabled:opacity-30 rounded text-white shadow transition-all cursor-pointer"
             >
               {activeBox === 0
                 ? 'Prossimo Passaggio ▶'
-                : activeBox === 5 && activeQuestion === 1
+                : activeModule === 'finale_squadre' && activeQuestion === 1
                 ? 'Titoli di Coda ▶'
-                : activeBox === 5 && activeQuestion === 2
+                : activeModule === 'finale_squadre' && activeQuestion === 2
                 ? 'Fine Serata 🎬'
                 : activeQuestion === 0
                 ? 'Inizia Gioco (Domanda #1) ▶'
@@ -2135,23 +2172,23 @@ function SequentialQuizContent({ onGoToSetup }: SequentialQuizViewProps) {
                   return `BOX 0 — Passaggio #${activeQuestion}`;
                 }
                 if (activeQuestion === 0) {
-                  const titles: Record<number, string> = {
-                    1: 'Il mio nome è nessuno',
-                    2: 'Classifiche',
-                    3: 'Password',
-                    4: 'Frase Tempo',
-                    5: 'Termopili (Scontro Finale)',
-                  };
-                  return `BOX ${activeBox} — 🗺️ Mappa & Spiegazione (${titles[activeBox] || ''})`;
+                  const slotTitle = activeSlot?.titolo || (activeSlot ? getModuleMeta(activeSlot.moduleType).name : '');
+                  return `BOX ${activeBox} — 🗺️ Mappa & Spiegazione (${slotTitle})`;
                 }
-                if (activeBox === 4) {
-                  return `BOX 4 — Frase #${activeQuestion}`;
+                if (activeModule === 'frase_tempo') {
+                  return `BOX ${activeBox} — Frase #${activeQuestion}`;
                 }
-                if (activeBox === 5) {
+                if (activeModule === 'password') {
+                  return `BOX ${activeBox} — Manche #${activeQuestion}`;
+                }
+                if (activeModule === 'cruciverba') {
+                  return `BOX ${activeBox} — Cruciverba Livello #${activeQuestion}`;
+                }
+                if (activeModule === 'finale_squadre') {
                   if (activeQuestion === 2) {
-                    return 'BOX 5 — 🎬 #2 Titoli di Coda';
+                    return `BOX ${activeBox} — 🎬 #2 Titoli di Coda`;
                   }
-                  return `BOX 5 — Termopili (Scontro Finale)`;
+                  return `BOX ${activeBox} — ${activeSlot?.titolo || 'Scontro Finale'}`;
                 }
                 return `BOX ${activeBox} — Domanda #${activeQuestion}`;
               })()}

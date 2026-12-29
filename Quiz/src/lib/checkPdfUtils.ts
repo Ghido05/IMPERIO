@@ -6,6 +6,7 @@ import type {
   QuizSetupState,
 } from '../views/QuizSetupView';
 import { getNadiaCorrectLetter, getNadiaQuestionOrder } from './nadiaUtils';
+import { resolveGameSlots, getModuleMeta, countSlotFilledQuestions } from './gameRegistry';
 
 function escapeHtml(val: string | undefined | null): string {
   if (!val) return '';
@@ -257,41 +258,17 @@ function hasG2Content(q: Gioco2Question | undefined): boolean {
 export function buildCheckPdfHtml(state: QuizSetupState, missingFiles: Set<string> = new Set()): string {
   const squadreNomi = state.punteggi?.nomiSquadre || ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
   const missingList = Array.from(missingFiles);
+  const resolvedSlots = resolveGameSlots(state);
 
-  // Conteggi sintetici
-  const g1Keys = Object.keys(state.gioco1?.questions || {})
-    .map(Number)
-    .filter((n) => !Number.isNaN(n) && n >= 1)
-    .sort((a, b) => a - b);
-  const g1Active = g1Keys.filter((k) => hasG1Content(state.gioco1.questions[k]));
-
-  const g2Keys = Object.keys(state.gioco2?.questions || {})
-    .map(Number)
-    .filter((n) => !Number.isNaN(n) && n >= 1)
-    .sort((a, b) => a - b);
-  const g2Active = g2Keys.filter((k) => hasG2Content(state.gioco2.questions[k]));
-
-  const g3Active = [1, 2, 3].filter((i) => {
-    const q = state.gioco3?.questions?.[i];
-    return Boolean(
-      q &&
-        (q.squadra1?.some((w) => w.parola?.trim()) ||
-          q.squadra2?.some((w) => w.parola?.trim()) ||
-          q.squadra3?.some((w) => w.parola?.trim()) ||
-          q.parolaBomba?.trim())
-    );
-  });
-
-  const frasi = state.gioco4?.frasi || [];
-  const domandeG5 = state.gioco5?.domande || [];
   const nadiaDomande: NadiaQuestionItem[] = (state.nadia?.domande || []).filter(
     (d) => d.domanda?.trim() || d.rispostaCorretta?.trim()
   );
 
-  const g5Passato = domandeG5.filter((d) => d.tempo === 'passato').length;
-  const g5Presente = domandeG5.filter((d) => d.tempo === 'presente').length;
-  const g5Futuro = domandeG5.filter((d) => d.tempo === 'futuro').length;
-  const g5Incomplete = domandeG5.filter((d) => !d.testo?.trim() || !d.risposta?.trim()).length;
+  // KPI dinamici: File mancanti + box attivi (fino a 4 o riassunto) + Nadia
+  const totalQuestionsAllSlots = resolvedSlots.reduce(
+    (acc, s) => acc + countSlotFilledQuestions(s),
+    0
+  );
 
   const missingAlertHtml =
     missingList.length > 0
@@ -321,91 +298,330 @@ export function buildCheckPdfHtml(state: QuizSetupState, missingFiles: Set<strin
     { label: 'Spiegazione Generale — Audio', value: b0?.audioSpiegazione },
   ];
 
-  // Sezione Gioco 1
-  const g1Rows = g1Active
-    .map((k) => {
-      const q = state.gioco1.questions[k];
-      const info = checkGioco1Question(q, missingFiles);
-      return `<tr>
-        <td class="col-check"><span class="box"></span></td>
-        <td class="col-num">${k}</td>
-        <td class="col-type">${escapeHtml(info.tipoLabel)}</td>
-        <td class="col-main">
-          <strong>${escapeHtml(info.title)}</strong>
-          <div class="row-sub">${escapeHtml(info.details)}</div>
-        </td>
-        <td class="col-status">${statusBadge(info.status, info.status === 'empty' ? 'INCOMPLETO' : undefined)}</td>
-        <td class="col-note"></td>
-      </tr>`;
-    })
-    .join('');
+  // Sezioni dinamiche per tutti gli slot configurati (BOX 1..N)
+  const dynamicGameSectionsHtml = resolvedSlots
+    .map((slot, slotIdx) => {
+      const boxNum = slotIdx + 1;
+      const sectionNum = boxNum + 1;
+      const meta = getModuleMeta(slot.moduleType);
+      const slotData = (slot.data || {}) as any;
+      const slotTitle = slot.titolo || slotData.titolo || meta.name;
 
-  // Sezione Gioco 2
-  const g2Rows = g2Active
-    .map((k) => {
-      const q = state.gioco2.questions[k];
-      const info = checkGioco2Question(q, missingFiles);
-      return `<tr>
-        <td class="col-check"><span class="box"></span></td>
-        <td class="col-num">${k}</td>
-        <td class="col-type">${escapeHtml(info.tipoLabel)}</td>
-        <td class="col-main">
-          <strong>${escapeHtml(info.title)}</strong>
-          <div class="row-sub">${escapeHtml(info.details)}</div>
-        </td>
-        <td class="col-status">${statusBadge(info.status, info.status === 'empty' ? 'INCOMPLETO' : undefined)}</td>
-        <td class="col-note"></td>
-      </tr>`;
-    })
-    .join('');
+      const commonMedia = [
+        { label: 'Sfondo generale', value: slotData.sfondoGenerale },
+        { label: 'Video spiegazione', value: slotData.videoSpiegazione },
+        { label: 'Sfondo spiegazione', value: slotData.sfondoSpiegazione },
+        { label: 'Audio spiegazione', value: slotData.audioSpiegazione },
+        { label: 'Audio transizione', value: slotData.audioTransizione },
+      ];
 
-  // Sezione Gioco 3
-  const g3Rows = [1, 2, 3]
-    .map((i) => {
-      const q = state.gioco3?.questions?.[i];
-      if (!q) {
-        return `<tr>
-          <td class="col-check"><span class="box"></span></td>
-          <td class="col-num">M${i}</td>
-          <td class="col-main"><em>Manche non configurata</em></td>
-          <td class="col-status">${statusBadge('empty', 'VUOTA')}</td>
-          <td class="col-note"></td>
-        </tr>`;
+      if (slot.moduleType === 'nessuno') {
+        const keys = Object.keys(slotData.questions || {})
+          .map(Number)
+          .filter((n) => !Number.isNaN(n) && n >= 1)
+          .sort((a, b) => a - b);
+        const active = keys.filter((k) => hasG1Content(slotData.questions[k]));
+        const rows = active
+          .map((k) => {
+            const info = checkGioco1Question(slotData.questions[k], missingFiles);
+            return `<tr>
+              <td class="col-check"><span class="box"></span></td>
+              <td class="col-num">${k}</td>
+              <td class="col-type">${escapeHtml(info.tipoLabel)}</td>
+              <td class="col-main">
+                <strong>${escapeHtml(info.title)}</strong>
+                <div class="row-sub">${escapeHtml(info.details)}</div>
+              </td>
+              <td class="col-status">${statusBadge(info.status, info.status === 'empty' ? 'INCOMPLETO' : undefined)}</td>
+              <td class="col-note"></td>
+            </tr>`;
+          })
+          .join('');
+        return `<section>
+          <h2>${sectionNum}. BOX ${boxNum} — ${escapeHtml(slotTitle)} (${active.length} domande)</h2>
+          ${renderGeneralMediaSection(`Risorse generali Box ${boxNum}`, commonMedia, missingFiles)}
+          ${
+            active.length > 0
+              ? `<table class="check-table compact">
+                  <thead>
+                    <tr>
+                      <th class="col-check">OK</th>
+                      <th class="col-num">#</th>
+                      <th class="col-type">Tipo</th>
+                      <th class="col-main">Titolo / Soluzione &amp; Media</th>
+                      <th class="col-status">Stato</th>
+                      <th class="col-note">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rows}</tbody>
+                </table>`
+              : `<div class="empty-sub">Nessuna domanda configurata in Box ${boxNum}.</div>`
+          }
+        </section>`;
       }
-      const info = checkGioco3Manche(q, missingFiles);
-      return `<tr>
-        <td class="col-check"><span class="box"></span></td>
-        <td class="col-num">M${i}</td>
-        <td class="col-main">
-          <strong>${escapeHtml(info.wordSummary)}</strong>
-          <div class="row-sub">${escapeHtml(info.details)}</div>
-        </td>
-        <td class="col-status">${statusBadge(info.status, info.status === 'empty' ? 'INCOMPLETA' : undefined)}</td>
-        <td class="col-note"></td>
-      </tr>`;
+
+      if (slot.moduleType === 'classifiche') {
+        const keys = Object.keys(slotData.questions || {})
+          .map(Number)
+          .filter((n) => !Number.isNaN(n) && n >= 1)
+          .sort((a, b) => a - b);
+        const active = keys.filter((k) => hasG2Content(slotData.questions[k]));
+        const rows = active
+          .map((k) => {
+            const info = checkGioco2Question(slotData.questions[k], missingFiles);
+            return `<tr>
+              <td class="col-check"><span class="box"></span></td>
+              <td class="col-num">${k}</td>
+              <td class="col-type">${escapeHtml(info.tipoLabel)}</td>
+              <td class="col-main">
+                <strong>${escapeHtml(info.title)}</strong>
+                <div class="row-sub">${escapeHtml(info.details)}</div>
+              </td>
+              <td class="col-status">${statusBadge(info.status, info.status === 'empty' ? 'INCOMPLETO' : undefined)}</td>
+              <td class="col-note"></td>
+            </tr>`;
+          })
+          .join('');
+        return `<section>
+          <h2>${sectionNum}. BOX ${boxNum} — ${escapeHtml(slotTitle)} (${active.length} domande)</h2>
+          ${renderGeneralMediaSection(`Risorse generali Box ${boxNum}`, commonMedia, missingFiles)}
+          ${
+            active.length > 0
+              ? `<table class="check-table compact">
+                  <thead>
+                    <tr>
+                      <th class="col-check">OK</th>
+                      <th class="col-num">#</th>
+                      <th class="col-type">Tipo</th>
+                      <th class="col-main">Titolo / Soluzione &amp; Media</th>
+                      <th class="col-status">Stato</th>
+                      <th class="col-note">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rows}</tbody>
+                </table>`
+              : `<div class="empty-sub">Nessuna domanda configurata in Box ${boxNum}.</div>`
+          }
+        </section>`;
+      }
+
+      if (slot.moduleType === 'password') {
+        const activeCount = [1, 2, 3].filter((i) => {
+          const q = slotData.questions?.[i];
+          return Boolean(
+            q &&
+              (q.squadra1?.some((w: any) => w.parola?.trim()) ||
+                q.squadra2?.some((w: any) => w.parola?.trim()) ||
+                q.squadra3?.some((w: any) => w.parola?.trim()) ||
+                q.parolaBomba?.trim())
+          );
+        }).length;
+        const rows = [1, 2, 3]
+          .map((i) => {
+            const q = slotData.questions?.[i];
+            if (!q) {
+              return `<tr>
+                <td class="col-check"><span class="box"></span></td>
+                <td class="col-num">M${i}</td>
+                <td class="col-main"><em>Manche non configurata</em></td>
+                <td class="col-status">${statusBadge('empty', 'VUOTA')}</td>
+                <td class="col-note"></td>
+              </tr>`;
+            }
+            const info = checkGioco3Manche(q, missingFiles);
+            return `<tr>
+              <td class="col-check"><span class="box"></span></td>
+              <td class="col-num">M${i}</td>
+              <td class="col-main">
+                <strong>${escapeHtml(info.wordSummary)}</strong>
+                <div class="row-sub">${escapeHtml(info.details)}</div>
+              </td>
+              <td class="col-status">${statusBadge(info.status, info.status === 'empty' ? 'INCOMPLETA' : undefined)}</td>
+              <td class="col-note"></td>
+            </tr>`;
+          })
+          .join('');
+        return `<section>
+          <h2>${sectionNum}. BOX ${boxNum} — ${escapeHtml(slotTitle)} (${activeCount}/3 manche)</h2>
+          ${renderGeneralMediaSection(`Risorse generali Box ${boxNum}`, commonMedia, missingFiles)}
+          <table class="check-table compact">
+            <thead>
+              <tr>
+                <th class="col-check">OK</th>
+                <th class="col-num">M</th>
+                <th class="col-main">Dettaglio Manche &amp; Media</th>
+                <th class="col-status">Stato</th>
+                <th class="col-note">Note</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </section>`;
+      }
+
+      if (slot.moduleType === 'frase_tempo') {
+        const frasi = slotData.frasi || [];
+        const rows = frasi
+          .map((f: any, idx: number) => {
+            const item = (typeof f === 'string' ? { testo: f, indizio: '', bonus: '', punti: 1000 } : f) as any;
+            const hasText = Boolean(item.testo?.trim());
+            const hasIndizio = Boolean(item.indizio?.trim());
+            const hasBonus = Boolean(item.bonus?.trim());
+            const status: AssetStatus = hasText ? 'ok' : 'empty';
+            return `<tr>
+              <td class="col-check"><span class="box"></span></td>
+              <td class="col-num">${idx + 1}</td>
+              <td class="col-main">
+                <strong>${escapeHtml(item.testo) || '— (frase vuota)'}</strong>
+                <div class="row-sub">Indizio: ${hasIndizio ? 'sì' : 'no'} • Bonus: ${hasBonus ? escapeHtml(item.bonus) : 'no'} • Punti: ${item.punti ?? 1000}</div>
+              </td>
+              <td class="col-status">${statusBadge(status, hasText ? 'OK' : 'VUOTA')}</td>
+              <td class="col-note"></td>
+            </tr>`;
+          })
+          .join('');
+        return `<section>
+          <h2>${sectionNum}. BOX ${boxNum} — ${escapeHtml(slotTitle)} (${frasi.length} frasi)</h2>
+          ${renderGeneralMediaSection(`Risorse generali Box ${boxNum}`, commonMedia, missingFiles)}
+          ${
+            frasi.length > 0
+              ? `<table class="check-table compact">
+                  <thead>
+                    <tr>
+                      <th class="col-check">OK</th>
+                      <th class="col-num">#</th>
+                      <th class="col-main">Frase &amp; Impostazioni</th>
+                      <th class="col-status">Stato</th>
+                      <th class="col-note">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rows}</tbody>
+                </table>`
+              : `<div class="empty-sub">Nessuna frase inserita in Box ${boxNum}.</div>`
+          }
+        </section>`;
+      }
+
+      if (slot.moduleType === 'finale_squadre') {
+        const domandeG5 = slotData.domande || [];
+        const g5Passato = domandeG5.filter((d: any) => d.tempo === 'passato').length;
+        const g5Presente = domandeG5.filter((d: any) => d.tempo === 'presente').length;
+        const g5Futuro = domandeG5.filter((d: any) => d.tempo === 'futuro').length;
+        const g5Incomplete = domandeG5.filter((d: any) => !d.testo?.trim() || !d.risposta?.trim()).length;
+        return `<section>
+          <h2>${sectionNum}. BOX ${boxNum} — ${escapeHtml(slotTitle)} (${domandeG5.length} domande)</h2>
+          ${renderGeneralMediaSection(
+            `Risorse generali Box ${boxNum}`,
+            [...commonMedia, { label: 'Audio coppa / vincitrice', value: slotData.audioCoppa }],
+            missingFiles
+          )}
+          <div class="summary-card">
+            <div>
+              <span class="box" style="margin-right:6px"></span>
+              <strong>Domande totali:</strong> ${domandeG5.length}
+              &nbsp;•&nbsp; Passato: <strong>${g5Passato}</strong>
+              &nbsp;•&nbsp; Presente: <strong>${g5Presente}</strong>
+              &nbsp;•&nbsp; Futuro: <strong>${g5Futuro}</strong>
+              &nbsp;•&nbsp; Incomplete (senza testo o risposta): <strong>${g5Incomplete}</strong>
+            </div>
+            <div>${statusBadge(g5Incomplete > 0 || domandeG5.length === 0 ? 'empty' : 'ok', g5Incomplete > 0 ? 'DA COMPLETARE' : domandeG5.length === 0 ? 'VUOTO' : 'OK')}</div>
+          </div>
+        </section>`;
+      }
+
+      if (slot.moduleType === 'cruciverba') {
+        const livelli = Array.isArray(slotData.livelli) ? slotData.livelli : [];
+        const rows = livelli
+          .map((lv: any, idx: number) => {
+            const entries: Array<any> = Array.isArray(lv.parole) ? lv.parole : [];
+            const words = entries.filter((entry) => (typeof entry === 'string' ? entry : entry?.parola)?.trim());
+            const defs = entries.filter((entry) => typeof entry === 'object' && entry?.definizione?.trim());
+            const hasMissing = isMissing(lv.sfondo, missingFiles);
+            const status: AssetStatus = hasMissing ? 'missing' : words.length >= 2 ? 'ok' : 'empty';
+            return `<tr>
+              <td class="col-check"><span class="box"></span></td>
+              <td class="col-num">L${idx + 1}</td>
+              <td class="col-main">
+                <strong>${escapeHtml(lv.tema) || `Livello ${idx + 1}`}</strong>
+                <div class="row-sub">Parole: ${words.length} • Definizioni: ${defs.length}${lv.sfondo ? ` • Sfondo: ${escapeHtml(fileLabel(lv.sfondo))}` : ''}</div>
+              </td>
+              <td class="col-status">${statusBadge(status, status === 'empty' ? 'POCHE PAROLE' : undefined)}</td>
+              <td class="col-note"></td>
+            </tr>`;
+          })
+          .join('');
+        return `<section>
+          <h2>${sectionNum}. BOX ${boxNum} — ${escapeHtml(slotTitle)} (${livelli.length} livelli)</h2>
+          ${renderGeneralMediaSection(`Risorse generali Box ${boxNum}`, commonMedia, missingFiles)}
+          ${
+            livelli.length > 0
+              ? `<table class="check-table compact">
+                  <thead>
+                    <tr>
+                      <th class="col-check">OK</th>
+                      <th class="col-num">L</th>
+                      <th class="col-main">Livello Cruciverba &amp; Parole</th>
+                      <th class="col-status">Stato</th>
+                      <th class="col-note">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rows}</tbody>
+                </table>`
+              : `<div class="empty-sub">Nessun livello cruciverba configurato in Box ${boxNum}.</div>`
+          }
+        </section>`;
+      }
+
+      // custom_quiz
+      const domande = Array.isArray(slotData.domande) ? slotData.domande : [];
+      const rows = domande
+        .map((q: any, idx: number) => {
+          const isOpen = q.modalita === 'open';
+          const hasMissing = isMissing(q.mediaUrl, missingFiles) || isMissing(q.sfondo, missingFiles);
+          const hasAnswer = isOpen
+            ? Boolean(q.rispostaAperta?.trim())
+            : Array.isArray(q.opzioni) && q.opzioni.filter((o: string) => o?.trim()).length >= 2;
+          const complete = Boolean(q.domanda?.trim()) && hasAnswer;
+          const status: AssetStatus = hasMissing ? 'missing' : complete ? 'ok' : 'empty';
+          return `<tr>
+            <td class="col-check"><span class="box"></span></td>
+            <td class="col-num">${idx + 1}</td>
+            <td class="col-type">${isOpen ? 'Aperta' : 'Multipla'}</td>
+            <td class="col-main">
+              <strong>${escapeHtml(q.domanda) || '— (domanda vuota)'}</strong>
+              <div class="row-sub">Punti: ${q.punti ?? slotData.puntiDefault ?? 1000}${q.timerSecondi ? ` • Timer: ${q.timerSecondi}s` : ''}${q.mediaUrl ? ` • Media: ${escapeHtml(fileLabel(q.mediaUrl))}` : ''}</div>
+            </td>
+            <td class="col-status">${statusBadge(status, status === 'empty' ? 'INCOMPLETA' : undefined)}</td>
+            <td class="col-note"></td>
+          </tr>`;
+        })
+        .join('');
+      return `<section>
+        <h2>${sectionNum}. BOX ${boxNum} — ${escapeHtml(slotTitle)} (${domande.length} domande)</h2>
+        ${renderGeneralMediaSection(`Risorse generali Box ${boxNum}`, commonMedia, missingFiles)}
+        ${
+          domande.length > 0
+            ? `<table class="check-table compact">
+                <thead>
+                  <tr>
+                    <th class="col-check">OK</th>
+                    <th class="col-num">#</th>
+                    <th class="col-type">Tipo</th>
+                    <th class="col-main">Domanda &amp; Media</th>
+                    <th class="col-status">Stato</th>
+                    <th class="col-note">Note</th>
+                  </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+              </table>`
+            : `<div class="empty-sub">Nessuna domanda configurata in Box ${boxNum}.</div>`
+        }
+      </section>`;
     })
     .join('');
 
-  // Sezione Gioco 4
-  const g4Rows = frasi
-    .map((f, idx) => {
-      const item = (typeof f === 'string' ? { testo: f, indizio: '', bonus: '', punti: 1000 } : f) as any;
-      const hasText = Boolean(item.testo?.trim());
-      const hasIndizio = Boolean(item.indizio?.trim());
-      const hasBonus = Boolean(item.bonus?.trim());
-      const status: AssetStatus = hasText ? 'ok' : 'empty';
-      return `<tr>
-        <td class="col-check"><span class="box"></span></td>
-        <td class="col-num">${idx + 1}</td>
-        <td class="col-main">
-          <strong>${escapeHtml(item.testo) || '— (frase vuota)'}</strong>
-          <div class="row-sub">Indizio: ${hasIndizio ? 'sì' : 'no'} • Bonus: ${hasBonus ? escapeHtml(item.bonus) : 'no'} • Punti: ${item.punti ?? 1000}</div>
-        </td>
-        <td class="col-status">${statusBadge(status, hasText ? 'OK' : 'VUOTA')}</td>
-        <td class="col-note"></td>
-      </tr>`;
-    })
-    .join('');
+  const nadiaSectionNum = resolvedSlots.length + 2;
+  const notesSectionNum = resolvedSlots.length + 3;
 
   // Sezione Nadia
   const nadiaRows = nadiaDomande
@@ -472,6 +688,27 @@ export function buildCheckPdfHtml(state: QuizSetupState, missingFiles: Set<strin
     ['Backup & Reset', 'Impostazioni salvate, backup pronto, prova "Resetta Partita" prima dell\'inizio'],
   ];
 
+  const slotKpiCardsHtml =
+    resolvedSlots.length <= 4
+      ? resolvedSlots
+          .map(
+            (s, i) => `<div class="kpi">
+              <div class="kpi-val">${countSlotFilledQuestions(s)}</div>
+              <div class="kpi-lbl">Box ${i + 1}</div>
+            </div>`
+          )
+          .join('')
+      : `<div class="kpi">
+          <div class="kpi-val">${resolvedSlots.length}</div>
+          <div class="kpi-lbl">Giochi (Box)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val">${totalQuestionsAllSlots}</div>
+          <div class="kpi-lbl">Domande / Manche</div>
+        </div>`;
+
+  const kpiColumns = resolvedSlots.length <= 4 ? resolvedSlots.length + 2 : 4;
+
   return `<!DOCTYPE html>
 <html lang="it">
 <head>
@@ -487,7 +724,7 @@ export function buildCheckPdfHtml(state: QuizSetupState, missingFiles: Set<strin
     .header .meta-right { text-align: right; font-size: 8pt; color: #52525b; }
     .sign-meta { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 4mm; font-size: 8.5pt; color: #3f3f46; }
     .sign-meta div { border: 1px solid #d4d4d8; border-radius: 4px; padding: 5px 8px; background: #fafafa; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 4mm; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(${kpiColumns}, 1fr); gap: 6px; margin-bottom: 4mm; }
     .kpi { border: 1px solid #d4d4d8; border-radius: 5px; padding: 6px 4px; text-align: center; background: #f8fafc; }
     .kpi.kpi-danger { border-color: #dc2626; background: #fef2f2; }
     .kpi.kpi-ok { border-color: #16a34a; background: #f0fdf4; }
@@ -562,25 +799,10 @@ export function buildCheckPdfHtml(state: QuizSetupState, missingFiles: Set<strin
       <div class="kpi-val">${missingList.length}</div>
       <div class="kpi-lbl">File mancanti</div>
     </div>
+    ${slotKpiCardsHtml}
     <div class="kpi">
-      <div class="kpi-val">${g1Active.length}</div>
-      <div class="kpi-lbl">Gioco 1</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-val">${g2Active.length}</div>
-      <div class="kpi-lbl">Gioco 2</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-val">${g3Active.length}/3</div>
-      <div class="kpi-lbl">Gioco 3</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-val">${frasi.length}</div>
-      <div class="kpi-lbl">Frasi G4</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-val">${domandeG5.length} / ${nadiaDomande.length}</div>
-      <div class="kpi-lbl">G5 / Nadia</div>
+      <div class="kpi-val">${nadiaDomande.length}</div>
+      <div class="kpi-lbl">Nadia</div>
     </div>
   </div>
 
@@ -630,157 +852,10 @@ export function buildCheckPdfHtml(state: QuizSetupState, missingFiles: Set<strin
     </table>
   </section>
 
-  <section>
-    <h2>2. GIOCO 1 — Il mio nome è nessuno (${g1Active.length} domande)</h2>
-    ${renderGeneralMediaSection(
-      'Risorse generali Gioco 1',
-      [
-        { label: 'Sfondo generale', value: state.gioco1?.sfondoGenerale },
-        { label: 'Video spiegazione', value: state.gioco1?.videoSpiegazione },
-        { label: 'Sfondo spiegazione', value: state.gioco1?.sfondoSpiegazione },
-        { label: 'Audio spiegazione', value: state.gioco1?.audioSpiegazione },
-        { label: 'Audio transizione', value: state.gioco1?.audioTransizione },
-      ],
-      missingFiles
-    )}
-    ${
-      g1Active.length > 0
-        ? `<table class="check-table compact">
-            <thead>
-              <tr>
-                <th class="col-check">OK</th>
-                <th class="col-num">#</th>
-                <th class="col-type">Tipo</th>
-                <th class="col-main">Titolo / Soluzione &amp; Media</th>
-                <th class="col-status">Stato</th>
-                <th class="col-note">Note</th>
-              </tr>
-            </thead>
-            <tbody>${g1Rows}</tbody>
-          </table>`
-        : `<div class="empty-sub">Nessuna domanda configurata in Gioco 1.</div>`
-    }
-  </section>
+  ${dynamicGameSectionsHtml}
 
   <section>
-    <h2>3. GIOCO 2 — Classifica (${g2Active.length} domande)</h2>
-    ${renderGeneralMediaSection(
-      'Risorse generali Gioco 2',
-      [
-        { label: 'Sfondo generale', value: state.gioco2?.sfondoGenerale },
-        { label: 'Video spiegazione', value: state.gioco2?.videoSpiegazione },
-        { label: 'Sfondo spiegazione', value: state.gioco2?.sfondoSpiegazione },
-        { label: 'Audio spiegazione', value: state.gioco2?.audioSpiegazione },
-        { label: 'Audio transizione', value: state.gioco2?.audioTransizione },
-      ],
-      missingFiles
-    )}
-    ${
-      g2Active.length > 0
-        ? `<table class="check-table compact">
-            <thead>
-              <tr>
-                <th class="col-check">OK</th>
-                <th class="col-num">#</th>
-                <th class="col-type">Tipo</th>
-                <th class="col-main">Titolo / Soluzione &amp; Media</th>
-                <th class="col-status">Stato</th>
-                <th class="col-note">Note</th>
-              </tr>
-            </thead>
-            <tbody>${g2Rows}</tbody>
-          </table>`
-        : `<div class="empty-sub">Nessuna domanda configurata in Gioco 2.</div>`
-    }
-  </section>
-
-  <section>
-    <h2>4. GIOCO 3 — Password Squadre (${g3Active.length}/3 manche)</h2>
-    ${renderGeneralMediaSection(
-      'Risorse generali Gioco 3',
-      [
-        { label: 'Sfondo generale', value: state.gioco3?.sfondoGenerale },
-        { label: 'Video spiegazione', value: state.gioco3?.videoSpiegazione },
-        { label: 'Sfondo spiegazione', value: state.gioco3?.sfondoSpiegazione },
-        { label: 'Audio spiegazione', value: state.gioco3?.audioSpiegazione },
-        { label: 'Audio transizione', value: state.gioco3?.audioTransizione },
-      ],
-      missingFiles
-    )}
-    <table class="check-table compact">
-      <thead>
-        <tr>
-          <th class="col-check">OK</th>
-          <th class="col-num">M</th>
-          <th class="col-main">Dettaglio Manche &amp; Media</th>
-          <th class="col-status">Stato</th>
-          <th class="col-note">Note</th>
-        </tr>
-      </thead>
-      <tbody>${g3Rows}</tbody>
-    </table>
-  </section>
-
-  <section>
-    <h2>5. GIOCO 4 — Frase Tempo (${frasi.length} frasi)</h2>
-    ${renderGeneralMediaSection(
-      'Risorse generali Gioco 4',
-      [
-        { label: 'Sfondo generale', value: state.gioco4?.sfondoGenerale },
-        { label: 'Video spiegazione', value: state.gioco4?.videoSpiegazione },
-        { label: 'Sfondo spiegazione', value: state.gioco4?.sfondoSpiegazione },
-        { label: 'Audio spiegazione', value: state.gioco4?.audioSpiegazione },
-        { label: 'Audio transizione', value: state.gioco4?.audioTransizione },
-      ],
-      missingFiles
-    )}
-    ${
-      frasi.length > 0
-        ? `<table class="check-table compact">
-            <thead>
-              <tr>
-                <th class="col-check">OK</th>
-                <th class="col-num">#</th>
-                <th class="col-main">Frase &amp; Impostazioni</th>
-                <th class="col-status">Stato</th>
-                <th class="col-note">Note</th>
-              </tr>
-            </thead>
-            <tbody>${g4Rows}</tbody>
-          </table>`
-        : `<div class="empty-sub">Nessuna frase inserita in Gioco 4.</div>`
-    }
-  </section>
-
-  <section>
-    <h2>6. GIOCO 5 — ${escapeHtml(state.gioco5?.titolo || 'Finale a Squadre')} (${domandeG5.length} domande)</h2>
-    ${renderGeneralMediaSection(
-      'Risorse generali Gioco 5',
-      [
-        { label: 'Sfondo generale', value: state.gioco5?.sfondoGenerale },
-        { label: 'Video spiegazione', value: state.gioco5?.videoSpiegazione },
-        { label: 'Sfondo spiegazione', value: state.gioco5?.sfondoSpiegazione },
-        { label: 'Audio spiegazione', value: state.gioco5?.audioSpiegazione },
-        { label: 'Audio transizione', value: state.gioco5?.audioTransizione },
-        { label: 'Audio coppa / vincitrice', value: state.gioco5?.audioCoppa },
-      ],
-      missingFiles
-    )}
-    <div class="summary-card">
-      <div>
-        <span class="box" style="margin-right:6px"></span>
-        <strong>Domande totali:</strong> ${domandeG5.length}
-        &nbsp;•&nbsp; Passato: <strong>${g5Passato}</strong>
-        &nbsp;•&nbsp; Presente: <strong>${g5Presente}</strong>
-        &nbsp;•&nbsp; Futuro: <strong>${g5Futuro}</strong>
-        &nbsp;•&nbsp; Incomplete (senza testo o risposta): <strong>${g5Incomplete}</strong>
-      </div>
-      <div>${statusBadge(g5Incomplete > 0 || domandeG5.length === 0 ? 'empty' : 'ok', g5Incomplete > 0 ? 'DA COMPLETARE' : domandeG5.length === 0 ? 'VUOTO' : 'OK')}</div>
-    </div>
-  </section>
-
-  <section>
-    <h2>7. MILLE E UNA NADIA (${nadiaDomande.length} domande)${hasMax ? ' &amp; MAX' : ''}</h2>
+    <h2>${nadiaSectionNum}. MILLE E UNA NADIA (${nadiaDomande.length} domande)${hasMax ? ' &amp; MAX' : ''}</h2>
     ${renderGeneralMediaSection(
       'Media Mille e una Nadia',
       [
@@ -811,7 +886,7 @@ export function buildCheckPdfHtml(state: QuizSetupState, missingFiles: Set<strin
   </section>
 
   <section>
-    <h2>8. NOTE FINALI PROVE DEL 26 &amp; ESITO</h2>
+    <h2>${notesSectionNum}. NOTE FINALI PROVE DEL 26 &amp; ESITO</h2>
     <div class="notes-lines">
       <div class="note-line"></div>
       <div class="note-line"></div>

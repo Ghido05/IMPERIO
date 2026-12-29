@@ -19,6 +19,22 @@ import { buildPasswordCardsPrintHtml } from '../lib/passwordUtils';
 import { buildCheckPdfHtml } from '../lib/checkPdfUtils';
 import ScalettaSerataBox from '../components/ScalettaSerataBox';
 import type { ScalettaConfig } from '../lib/scalettaUtils';
+import EditionsManagerModal, { type CreateEditionFormPayload } from '../components/EditionsManagerModal';
+import GameSlotPickerModal from '../components/GameSlotPickerModal';
+import CruciverbaSlotEditor from '../components/CruciverbaSlotEditor';
+import CustomQuizSlotEditor from '../components/CustomQuizSlotEditor';
+import { formatEditionBytes, type EditionMeta } from '../lib/editionTypes';
+import { buildBlankEditionConfig, buildTemplateEditionConfig } from '../lib/editionTemplates';
+import {
+  applyGameSlotsToState,
+  countSlotFilledQuestions,
+  createGameSlotFromCatalog,
+  getModuleMeta,
+  getSlotQuestionCount,
+  reorderGameSlotsInState,
+  resolveGameSlots,
+  type GameSlot,
+} from '../lib/gameRegistry';
 
 // Data types for Box 1 (Gioco 1)
 export interface Gioco1CanzoneData {
@@ -257,6 +273,7 @@ export interface QuizSetupState {
   max?: MaxSetup;
   box0?: Box0Setup;
   scaletta?: ScalettaConfig;
+  gameSlots?: GameSlot[];
   gioco1: {
     titolo?: string;
     sottotitolo?: string;
@@ -424,44 +441,44 @@ export function createDefaultBox0Setup(): Box0Setup {
 
 export function normalizeBox0(raw: any, def: Box0Setup): Box0Setup {
   if (!raw || typeof raw !== 'object') return def;
-  const sfondoSpieg = raw.sfondoSpiegazione || raw.videoSpiegazione || '';
+  const sfondoSpieg = raw.sfondoSpiegazione !== undefined ? raw.sfondoSpiegazione : (raw.videoSpiegazione || '');
   return {
     scenetta: {
-      sfondo: raw.scenetta?.sfondo || def.scenetta.sfondo || '',
-      titolo: raw.scenetta?.titolo || def.scenetta.titolo || 'IMPERIO VIII',
-      sottotitolo: raw.scenetta?.sottotitolo || def.scenetta.sottotitolo || 'I Prodromi dello Scontro',
+      sfondo: raw.scenetta?.sfondo !== undefined ? raw.scenetta.sfondo : (def.scenetta.sfondo || ''),
+      titolo: raw.scenetta?.titolo !== undefined ? raw.scenetta.titolo : (def.scenetta.titolo || 'IMPERIO VIII'),
+      sottotitolo: raw.scenetta?.sottotitolo !== undefined ? raw.scenetta.sottotitolo : (def.scenetta.sottotitolo || 'I Prodromi dello Scontro'),
       testo: raw.scenetta?.testo !== undefined ? raw.scenetta.testo : def.scenetta.testo,
       notePresentatore: raw.scenetta?.notePresentatore !== undefined ? raw.scenetta.notePresentatore : def.scenetta.notePresentatore,
     },
-    videoPreSigla: raw.videoPreSigla || '',
+    videoPreSigla: raw.videoPreSigla !== undefined ? raw.videoPreSigla : '',
     videoPreSiglaNote: raw.videoPreSiglaNote !== undefined ? raw.videoPreSiglaNote : (def.videoPreSiglaNote || 'Video Pre-Sigla prima dell’apertura ufficiale'),
-    videoSigla: raw.videoSigla || '',
+    videoSigla: raw.videoSigla !== undefined ? raw.videoSigla : '',
     videoSiglaNote: raw.videoSiglaNote !== undefined ? raw.videoSiglaNote : (def.videoSiglaNote || 'Sigla ufficiale di inizio torneo'),
     presentazioneSquadre: {
-      titolo: raw.presentazioneSquadre?.titolo || def.presentazioneSquadre?.titolo || 'PRESENTAZIONE SQUADRE',
-      sottotitolo: raw.presentazioneSquadre?.sottotitolo || def.presentazioneSquadre?.sottotitolo || 'I contendenti di IMPERIO',
-      sfondo: raw.presentazioneSquadre?.sfondo || def.presentazioneSquadre?.sfondo || '',
-      musicaIngresso: raw.presentazioneSquadre?.musicaIngresso || def.presentazioneSquadre?.musicaIngresso || '/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3',
-      notePresentatore: raw.presentazioneSquadre?.notePresentatore || def.presentazioneSquadre?.notePresentatore || 'Presentazione ufficiale delle tre squadre e ingresso solenne della Coppa.',
+      titolo: raw.presentazioneSquadre?.titolo !== undefined ? raw.presentazioneSquadre.titolo : (def.presentazioneSquadre?.titolo || 'PRESENTAZIONE SQUADRE'),
+      sottotitolo: raw.presentazioneSquadre?.sottotitolo !== undefined ? raw.presentazioneSquadre.sottotitolo : (def.presentazioneSquadre?.sottotitolo || 'I contendenti di IMPERIO'),
+      sfondo: raw.presentazioneSquadre?.sfondo !== undefined ? raw.presentazioneSquadre.sfondo : (def.presentazioneSquadre?.sfondo || ''),
+      musicaIngresso: raw.presentazioneSquadre?.musicaIngresso !== undefined ? raw.presentazioneSquadre.musicaIngresso : (def.presentazioneSquadre?.musicaIngresso || '/Audio/strumenti/0_4_ALL I WANT FOR CHRISTMAS (COPPA).mp3'),
+      notePresentatore: raw.presentazioneSquadre?.notePresentatore !== undefined ? raw.presentazioneSquadre.notePresentatore : (def.presentazioneSquadre?.notePresentatore || 'Presentazione ufficiale delle tre squadre e ingresso solenne della Coppa.'),
     },
     provaPulsantiera: {
-      titolo: raw.provaPulsantiera?.titolo || def.provaPulsantiera?.titolo || 'PROVA PULSANTIERA',
-      sottotitolo: raw.provaPulsantiera?.sottotitolo || def.provaPulsantiera?.sottotitolo || 'Test di reattività e prenotazione',
-      sfondo: raw.provaPulsantiera?.sfondo || def.provaPulsantiera?.sfondo || '',
-      notePresentatore: raw.provaPulsantiera?.notePresentatore || def.provaPulsantiera?.notePresentatore || 'Test dei 3 pulsanti digitali / fisici prima di iniziare le sfide.',
+      titolo: raw.provaPulsantiera?.titolo !== undefined ? raw.provaPulsantiera.titolo : (def.provaPulsantiera?.titolo || 'PROVA PULSANTIERA'),
+      sottotitolo: raw.provaPulsantiera?.sottotitolo !== undefined ? raw.provaPulsantiera.sottotitolo : (def.provaPulsantiera?.sottotitolo || 'Test di reattività e prenotazione'),
+      sfondo: raw.provaPulsantiera?.sfondo !== undefined ? raw.provaPulsantiera.sfondo : (def.provaPulsantiera?.sfondo || ''),
+      notePresentatore: raw.provaPulsantiera?.notePresentatore !== undefined ? raw.provaPulsantiera.notePresentatore : (def.provaPulsantiera?.notePresentatore || 'Test dei 3 pulsanti digitali / fisici prima di iniziare le sfide.'),
     },
     introduzioneNadia: {
-      titolo: raw.introduzioneNadia?.titolo || def.introduzioneNadia?.titolo || 'MILLE E UNA NADIA',
-      sottotitolo: raw.introduzioneNadia?.sottotitolo || def.introduzioneNadia?.sottotitolo || 'Il Jolly del Sultano — Regole e Meccanica',
+      titolo: raw.introduzioneNadia?.titolo !== undefined ? raw.introduzioneNadia.titolo : (def.introduzioneNadia?.titolo || 'MILLE E UNA NADIA'),
+      sottotitolo: raw.introduzioneNadia?.sottotitolo !== undefined ? raw.introduzioneNadia.sottotitolo : (def.introduzioneNadia?.sottotitolo || 'Il Jolly del Sultano — Regole e Meccanica'),
       video: raw.introduzioneNadia?.video !== undefined ? raw.introduzioneNadia.video : (def.introduzioneNadia?.video || ''),
-      sfondo: raw.introduzioneNadia?.sfondo || def.introduzioneNadia?.sfondo || '',
-      audioStacchetto: raw.introduzioneNadia?.audioStacchetto || def.introduzioneNadia?.audioStacchetto || '/Audio/strumenti/0_MilleeunaNadia_versionelunga.mp3',
-      audioSpiegazione: raw.introduzioneNadia?.audioSpiegazione || def.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3',
-      notePresentatore: raw.introduzioneNadia?.notePresentatore || def.introduzioneNadia?.notePresentatore || 'Introduzione di Nadia, spiegazione del gettone e delle modalità di invocazione.',
+      sfondo: raw.introduzioneNadia?.sfondo !== undefined ? raw.introduzioneNadia.sfondo : (def.introduzioneNadia?.sfondo || ''),
+      audioStacchetto: raw.introduzioneNadia?.audioStacchetto !== undefined ? raw.introduzioneNadia.audioStacchetto : (def.introduzioneNadia?.audioStacchetto || '/Audio/strumenti/0_MilleeunaNadia_versionelunga.mp3'),
+      audioSpiegazione: raw.introduzioneNadia?.audioSpiegazione !== undefined ? raw.introduzioneNadia.audioSpiegazione : (def.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3'),
+      notePresentatore: raw.introduzioneNadia?.notePresentatore !== undefined ? raw.introduzioneNadia.notePresentatore : (def.introduzioneNadia?.notePresentatore || 'Introduzione di Nadia, spiegazione del gettone e delle modalità di invocazione.'),
     },
     sfondoSpiegazione: sfondoSpieg,
     videoSpiegazione: sfondoSpieg,
-    audioSpiegazione: raw.audioSpiegazione || def.audioSpiegazione || '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3',
+    audioSpiegazione: raw.audioSpiegazione !== undefined ? raw.audioSpiegazione : (def.audioSpiegazione || '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3'),
     fase1Titolo: raw.fase1Titolo !== undefined ? raw.fase1Titolo : (def.fase1Titolo || 'PRODROMI DELLO SCONTRO'),
     fase2Titolo: raw.fase2Titolo !== undefined ? raw.fase2Titolo : (def.fase2Titolo || 'CORSA AGLI EQUIPAGGIAMENTI'),
     fase3Titolo: raw.fase3Titolo !== undefined ? raw.fase3Titolo : (def.fase3Titolo || 'TERMOPILI APOCALITTICHE'),
@@ -565,8 +582,8 @@ function normalizeGioco3(
     selectedQuestion: data.selectedQuestion !== undefined ? data.selectedQuestion : (def.selectedQuestion !== undefined ? def.selectedQuestion : 1),
     videoSpiegazione: data.videoSpiegazione || '',
     sfondoSpiegazione: data.sfondoSpiegazione || '',
-    audioSpiegazione: data.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box3.mp3',
-    audioTransizione: data.audioTransizione || def.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO,
+    audioSpiegazione: data.audioSpiegazione !== undefined ? data.audioSpiegazione : '/Audio/Spiegazioni/Spiegazione_box3.mp3',
+    audioTransizione: data.audioTransizione !== undefined ? data.audioTransizione : (def.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO),
     questions,
     sfondoGenerale: data.sfondoGenerale || '',
   };
@@ -581,19 +598,19 @@ const DEFAULT_FRASI_TEMPO = [
 
 function normalizeGioco4(raw: any, def: Gioco4Setup): Gioco4Setup {
   if (!raw) return def;
-  const frasi = Array.isArray(raw.frasi) && raw.frasi.length > 0
+  const frasi = Array.isArray(raw.frasi)
     ? raw.frasi.map(normalizeFraseTempoItem)
     : def.frasi;
   return {
     titolo: raw.titolo !== undefined ? raw.titolo : (def.titolo || 'Frase Tempo'),
     sottotitolo: raw.sottotitolo !== undefined ? raw.sottotitolo : (def.sottotitolo || 'Corsa contro il Cronometro'),
-    note: raw.note || def.note,
+    note: raw.note !== undefined ? raw.note : def.note,
     frasi,
     sfondoGenerale: raw.sfondoGenerale || '',
     videoSpiegazione: raw.videoSpiegazione || '',
     sfondoSpiegazione: raw.sfondoSpiegazione || '',
-    audioSpiegazione: raw.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box4.mp3',
-    audioTransizione: raw.audioTransizione || def.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO,
+    audioSpiegazione: raw.audioSpiegazione !== undefined ? raw.audioSpiegazione : '/Audio/Spiegazioni/Spiegazione_box4.mp3',
+    audioTransizione: raw.audioTransizione !== undefined ? raw.audioTransizione : (def.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO),
   };
 }
 
@@ -647,14 +664,15 @@ export function normalizeTitoliDiCoda(raw: any, def: TitoliDiCodaSetup): TitoliD
 
 function normalizeGioco5(raw: any, def: Gioco5Setup): Gioco5Setup {
   if (!raw) return def;
-  const rawDomande = Array.isArray(raw.domande) ? raw.domande : [];
+  const hasExplicitDomande = Array.isArray(raw.domande);
+  const rawDomande = hasExplicitDomande ? raw.domande : [];
   let normalizedDomande: Gioco5DomandaItem[] = rawDomande.map((d: any, idx: number) => ({
     numero: typeof d?.numero === 'number' ? d.numero : idx + 1,
     tempo: (d?.tempo === 'passato' || d?.tempo === 'futuro') ? d.tempo : 'presente',
     testo: d?.testo || '',
     risposta: d?.risposta || '',
   }));
-  if (normalizedDomande.length === 0) {
+  if (!hasExplicitDomande && normalizedDomande.length === 0) {
     const num = Number(raw.numeroDomande) || def.numeroDomande || 15;
     normalizedDomande = Array.from({ length: num }, (_, i) => ({
       numero: i + 1,
@@ -664,17 +682,22 @@ function normalizeGioco5(raw: any, def: Gioco5Setup): Gioco5Setup {
     }));
   }
 
+  const parsedNum = Number(raw.numeroDomande);
+  const numeroDomande = Number.isFinite(parsedNum) && raw.numeroDomande !== undefined
+    ? parsedNum
+    : normalizedDomande.length;
+
   return {
     titolo: raw.titolo !== undefined ? raw.titolo : (def.titolo || 'Finale a Squadre'),
     sottotitolo: raw.sottotitolo !== undefined ? raw.sottotitolo : (def.sottotitolo || 'Sfida con dado, omini sui cubi 3D e 4 bonus per squadra'),
     sfondoGenerale: raw.sfondoGenerale !== undefined ? raw.sfondoGenerale : def.sfondoGenerale,
-    numeroDomande: Number(raw.numeroDomande) || def.numeroDomande || 15,
+    numeroDomande,
     domande: normalizedDomande,
     notePresentatore: raw.notePresentatore || '',
     videoSpiegazione: raw.videoSpiegazione || '',
     sfondoSpiegazione: raw.sfondoSpiegazione || '',
     audioSpiegazione: raw.audioSpiegazione || '',
-    audioTransizione: raw.audioTransizione || def.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO,
+    audioTransizione: raw.audioTransizione !== undefined ? raw.audioTransizione : (def.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO),
     audioCoppa: raw.audioCoppa !== undefined ? raw.audioCoppa : (def.audioCoppa || ''),
     titoliDiCoda: normalizeTitoliDiCoda(raw.titoliDiCoda, def.titoliDiCoda || createDefaultTitoliDiCodaSetup()),
   };
@@ -738,7 +761,7 @@ export function createDefaultNadiaSetup(): NadiaSetup {
 export function normalizeNadia(raw: any, def: NadiaSetup): NadiaSetup {
   if (!raw || typeof raw !== 'object') return def;
   let domande: NadiaQuestionItem[] = [];
-  if (Array.isArray(raw.domande) && raw.domande.length > 0) {
+  if (Array.isArray(raw.domande)) {
     domande = raw.domande.map((d: any, idx: number) => {
       const id = d.id || `nadia_${idx + 1}`;
       return {
@@ -758,8 +781,12 @@ export function normalizeNadia(raw: any, def: NadiaSetup): NadiaSetup {
   } else {
     domande = def.domande;
   }
-  let sfondo = raw.sfondo || def.sfondo || '';
-  if (!sfondo || sfondo.includes('1001Nadia') || sfondo.includes('nessuno_img') || sfondo.includes('imperio_island_map') || sfondo.startsWith('idb://')) {
+  let sfondo = raw.sfondo !== undefined ? raw.sfondo : (def.sfondo || '');
+  if (
+    sfondo &&
+    !sfondo.startsWith('/editions/') &&
+    (sfondo.includes('1001Nadia') || sfondo.includes('nessuno_img') || sfondo.includes('imperio_island_map') || sfondo.startsWith('idb://'))
+  ) {
     sfondo = '/Icone/sfondi/sfondo_nadia_lampada.jpg';
   }
   // Ordina sempre le domande di Nadia in base alla sequenza di apparizione nel quiz (Box crescente, Domanda crescente)
@@ -1204,6 +1231,101 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   const [missingFiles, setMissingFiles] = useState<Set<string>>(new Set());
   const pendingAutoSaveRef = React.useRef<string | null>(null);
 
+  // Stato gestione Edizioni / Preset (IMPERIO/Edizioni/)
+  const [editions, setEditions] = useState<EditionMeta[]>([]);
+  const [activeEditionId, setActiveEditionId] = useState<string | null>(null);
+  const [editionsRootDir, setEditionsRootDir] = useState<string>('');
+  const [editionsModalOpen, setEditionsModalOpen] = useState<boolean>(false);
+  const [editionsModalInitialView, setEditionsModalInitialView] = useState<'list' | 'create'>('list');
+  const [editionsBusyAction, setEditionsBusyAction] = useState<string | null>(null);
+
+  const activeEdition = editions.find((e) => e.id === activeEditionId) || null;
+  const isActiveEditionLocked = Boolean(activeEdition?.locked);
+  const activeEditionRef = React.useRef<EditionMeta | null>(activeEdition);
+  activeEditionRef.current = activeEdition;
+
+  const normalizeLoadedSetupState = React.useCallback((rawLoaded: any): QuizSetupState => {
+    const def = getDefaultSetupState();
+    const loadedState = sanitizeSetupStateWithKnownAssets(rawLoaded);
+    const hasCustomQ1 =
+      loadedState?.gioco1?.questions &&
+      typeof loadedState.gioco1.questions === 'object' &&
+      Object.keys(loadedState.gioco1.questions).length > 0;
+    const hasCustomQ2 =
+      loadedState?.gioco2?.questions &&
+      typeof loadedState.gioco2.questions === 'object' &&
+      Object.keys(loadedState.gioco2.questions).length > 0;
+
+    return {
+      ...(Array.isArray(loadedState.gameSlots) ? { gameSlots: loadedState.gameSlots } : {}),
+      nadia: normalizeNadia(loadedState.nadia, def.nadia!),
+      max: normalizeMax(loadedState.max, def.max!),
+      box0: normalizeBox0(loadedState.box0, def.box0!),
+      scaletta: normalizeScalettaConfig(loadedState.scaletta, def.scaletta!),
+      gioco1: {
+        titolo: loadedState.gioco1?.titolo !== undefined ? loadedState.gioco1.titolo : def.gioco1.titolo,
+        sottotitolo: loadedState.gioco1?.sottotitolo !== undefined ? loadedState.gioco1.sottotitolo : def.gioco1.sottotitolo,
+        selectedQuestion: loadedState.gioco1?.selectedQuestion !== undefined ? loadedState.gioco1.selectedQuestion : 1,
+        videoSpiegazione: loadedState.gioco1?.videoSpiegazione || '',
+        sfondoSpiegazione: (() => {
+          const sf = loadedState.gioco1?.sfondoSpiegazione;
+          if (sf === '') return '';
+          return sf && !/\.(m4a|mp3|wav|ogg|aac)($|\?)/i.test(sf) ? sf : '/Mappa/spiegazione_box1_ambientazione.jpg';
+        })(),
+        audioSpiegazione: (() => {
+          const a = loadedState.gioco1?.audioSpiegazione;
+          if (a === '') return '';
+          if (!a || a === '/Audio/spiegazione_box1_audio.m4a' || a === '/Audio/Spiegazione_box1.mp3' || a === '/Audio/strumenti/Spiegazione_box1.mp3') {
+            return '/Audio/Spiegazioni/Spiegazione_box1.mp3';
+          }
+          return a;
+        })(),
+        audioTransizione:
+          loadedState.gioco1?.audioTransizione !== undefined
+            ? loadedState.gioco1.audioTransizione
+            : (def.gioco1.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO),
+        questions: hasCustomQ1 ? loadedState.gioco1.questions : { ...def.gioco1.questions },
+        sfondoGenerale: loadedState.gioco1?.sfondoGenerale || '',
+      },
+      gioco2: {
+        titolo: loadedState.gioco2?.titolo !== undefined ? loadedState.gioco2.titolo : def.gioco2.titolo,
+        sottotitolo: loadedState.gioco2?.sottotitolo !== undefined ? loadedState.gioco2.sottotitolo : def.gioco2.sottotitolo,
+        selectedQuestion: loadedState.gioco2?.selectedQuestion !== undefined ? loadedState.gioco2.selectedQuestion : 1,
+        videoSpiegazione: loadedState.gioco2?.videoSpiegazione || '',
+        sfondoSpiegazione: loadedState.gioco2?.sfondoSpiegazione || '',
+        audioSpiegazione:
+          loadedState.gioco2?.audioSpiegazione !== undefined
+            ? loadedState.gioco2.audioSpiegazione
+            : '/Audio/Spiegazioni/Spiegazione_box2.mp3',
+        audioTransizione:
+          loadedState.gioco2?.audioTransizione !== undefined
+            ? loadedState.gioco2.audioTransizione
+            : (def.gioco2.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO),
+        questions: hasCustomQ2 ? loadedState.gioco2.questions : { ...def.gioco2.questions },
+        sfondoGenerale: loadedState.gioco2?.sfondoGenerale || '',
+      },
+      gioco3: normalizeGioco3(loadedState.gioco3, def.gioco3),
+      gioco4: normalizeGioco4(loadedState.gioco4, def.gioco4),
+      gioco5: normalizeGioco5(loadedState.gioco5, def.gioco5),
+      punteggi: normalizePunteggi(loadedState.punteggi, def.punteggi!),
+    };
+  }, []);
+
+  const refreshEditionsList = React.useCallback(async () => {
+    const api = (window as any).electron?.editions;
+    if (!api?.list) return;
+    try {
+      const res = await api.list();
+      if (res?.success) {
+        setEditions(Array.isArray(res.editions) ? res.editions : []);
+        setActiveEditionId(res.activeEditionId || null);
+        setEditionsRootDir(res.rootDir || '');
+      }
+    } catch (err) {
+      console.warn('[Editions] Impossibile caricare lista edizioni:', err);
+    }
+  }, []);
+
   useEffect(() => {
     async function checkMissingFiles() {
       const missing = new Set<string>();
@@ -1320,22 +1442,23 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     
     const parts = withoutQuery.split('/');
     const name = parts[parts.length - 1] || withoutQuery;
+    const isEditionAsset = withoutQuery.startsWith('/editions/') || withoutQuery.startsWith('editions/');
     
-    return { label, size: 'Sistema', name };
+    return { label, size: isEditionAsset ? 'Edizione' : 'Sistema', name };
   };
 
   useEffect(() => {
     async function loadData() {
-      const def = getDefaultSetupState();
       let loadedState: any = null;
 
       const isElectron = (window as any).electron !== undefined;
       if (isElectron) {
+        void refreshEditionsList();
         try {
           const fromSharedFile = await (window as any).electron.readSetupFile();
           if (fromSharedFile) {
             loadedState = fromSharedFile;
-            console.log("[Setup] Caricato con successo dal file JSON condiviso.");
+            console.log("[Setup] Caricato con successo dal file JSON dell'edizione attiva.");
           }
         } catch (err) {
           console.warn("[Setup] Impossibile leggere il file setup condiviso:", err);
@@ -1363,52 +1486,15 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       }
 
       if (loadedState) {
-        loadedState = sanitizeSetupStateWithKnownAssets(loadedState);
-        setState({
-          nadia: normalizeNadia(loadedState.nadia, def.nadia!),
-          max: normalizeMax(loadedState.max, def.max!),
-          box0: normalizeBox0(loadedState.box0, def.box0!),
-          scaletta: normalizeScalettaConfig(loadedState.scaletta, def.scaletta!),
-          gioco1: {
-            titolo: loadedState.gioco1?.titolo !== undefined ? loadedState.gioco1.titolo : def.gioco1.titolo,
-            sottotitolo: loadedState.gioco1?.sottotitolo !== undefined ? loadedState.gioco1.sottotitolo : def.gioco1.sottotitolo,
-            selectedQuestion: loadedState.gioco1?.selectedQuestion !== undefined ? loadedState.gioco1.selectedQuestion : 1,
-            videoSpiegazione: loadedState.gioco1?.videoSpiegazione || '',
-            sfondoSpiegazione: (() => {
-              const sf = loadedState.gioco1?.sfondoSpiegazione;
-              return sf && !/\.(m4a|mp3|wav|ogg|aac)($|\?)/i.test(sf) ? sf : '/Mappa/spiegazione_box1_ambientazione.jpg';
-            })(),
-            audioSpiegazione: (() => {
-              const a = loadedState.gioco1?.audioSpiegazione;
-              if (!a || a === '/Audio/spiegazione_box1_audio.m4a' || a === '/Audio/Spiegazione_box1.mp3' || a === '/Audio/strumenti/Spiegazione_box1.mp3') {
-                return '/Audio/Spiegazioni/Spiegazione_box1.mp3';
-              }
-              return a;
-            })(),
-            audioTransizione: loadedState.gioco1?.audioTransizione || def.gioco1.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO,
-            questions: { ...def.gioco1.questions, ...loadedState.gioco1?.questions },
-            sfondoGenerale: loadedState.gioco1?.sfondoGenerale || '',
-          },
-          gioco2: {
-            titolo: loadedState.gioco2?.titolo !== undefined ? loadedState.gioco2.titolo : def.gioco2.titolo,
-            sottotitolo: loadedState.gioco2?.sottotitolo !== undefined ? loadedState.gioco2.sottotitolo : def.gioco2.sottotitolo,
-            selectedQuestion: loadedState.gioco2?.selectedQuestion !== undefined ? loadedState.gioco2.selectedQuestion : 1,
-            videoSpiegazione: loadedState.gioco2?.videoSpiegazione || '',
-            sfondoSpiegazione: loadedState.gioco2?.sfondoSpiegazione || '',
-            audioSpiegazione: loadedState.gioco2?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box2.mp3',
-            audioTransizione: loadedState.gioco2?.audioTransizione || def.gioco2.audioTransizione || DEFAULT_MAPPA_TRANSIZIONE_AUDIO,
-            questions: { ...def.gioco2.questions, ...loadedState.gioco2?.questions },
-            sfondoGenerale: loadedState.gioco2?.sfondoGenerale || '',
-          },
-          gioco3: normalizeGioco3(loadedState.gioco3, def.gioco3),
-          gioco4: normalizeGioco4(loadedState.gioco4, def.gioco4),
-          gioco5: normalizeGioco5(loadedState.gioco5, def.gioco5),
-          punteggi: normalizePunteggi(loadedState.punteggi, def.punteggi!),
-        });
+        const normalized = normalizeLoadedSetupState(loadedState);
+        setState(normalized);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+        } catch { /* ignore quota */ }
       }
     }
     loadData();
-  }, []);
+  }, [normalizeLoadedSetupState, refreshEditionsList]);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [pdfMenuMode, setPdfMenuMode] = useState<'risposte' | 'check'>('risposte');
@@ -1434,8 +1520,180 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  // Gestione modulare schede gioco (gameSlots)
+  const gameSlots = React.useMemo(() => resolveGameSlots(state), [state]);
+  const [collapsedSlots, setCollapsedSlots] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem('imperio_setup_collapsed_slots_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('imperio_setup_collapsed_slots_v1', JSON.stringify(collapsedSlots));
+    } catch {}
+  }, [collapsedSlots]);
+
+  const toggleSlotCollapsed = (slotId: string) => {
+    setCollapsedSlots((prev) => ({ ...prev, [slotId]: !prev[slotId] }));
+  };
+
+  const [gamePickerState, setGamePickerState] = useState<{
+    open: boolean;
+    mode: 'add' | 'change';
+    targetSlotId?: string;
+    targetBoxNum?: number;
+  }>({ open: false, mode: 'add' });
+
+  const updateSlotData = (slotId: string, nextData: any) => {
+    setState((prev) => {
+      const slots = resolveGameSlots(prev);
+      const nextSlots = slots.map((s) =>
+        s.id === slotId
+          ? {
+              ...s,
+              titolo: nextData?.titolo !== undefined ? nextData.titolo : s.titolo,
+              sottotitolo: nextData?.sottotitolo !== undefined ? nextData.sottotitolo : s.sottotitolo,
+              data: nextData,
+            }
+          : s
+      );
+      return applyGameSlotsToState(prev, nextSlots);
+    });
+  };
+
+  const updateSlotPhase = (slotId: string, phase: 1 | 2 | 3) => {
+    setState((prev) => {
+      const slots = resolveGameSlots(prev);
+      const nextSlots = slots.map((s) => (s.id === slotId ? { ...s, phase } : s));
+      return applyGameSlotsToState(prev, nextSlots);
+    });
+  };
+
+  const handleMoveSlot = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= gameSlots.length || fromIdx === toIdx) return;
+    setState((prev) => reorderGameSlotsInState(prev, fromIdx, toIdx));
+    showToast(`↕️ BOX ${fromIdx + 1} spostato in posizione BOX ${toIdx + 1} (aggiornati Nadia e Max)`);
+  };
+
+  const handleConfirmGamePicker = ({
+    catalogId,
+    customTitle,
+    phase,
+  }: {
+    catalogId: string;
+    customTitle: string;
+    phase: 1 | 2 | 3;
+  }) => {
+    const newSlot = createGameSlotFromCatalog(catalogId, {
+      title: customTitle || undefined,
+      phase,
+    });
+    if (gamePickerState.mode === 'change' && gamePickerState.targetSlotId) {
+      const targetId = gamePickerState.targetSlotId;
+      const targetNum = gamePickerState.targetBoxNum;
+      setState((prev) => {
+        const slots = resolveGameSlots(prev);
+        const nextSlots = slots.map((s) =>
+          s.id === targetId ? { ...newSlot, id: s.id } : s
+        );
+        return applyGameSlotsToState(prev, nextSlots);
+      });
+      setCollapsedSlots((prev) => ({ ...prev, [targetId]: false }));
+      setGamePickerState({ open: false, mode: 'add' });
+      showToast(`🔄 BOX ${targetNum ?? ''} cambiato in "${newSlot.titolo}"!`);
+    } else {
+      setState((prev) => {
+        const slots = resolveGameSlots(prev);
+        return applyGameSlotsToState(prev, [...slots, newSlot]);
+      });
+      setCollapsedSlots((prev) => ({ ...prev, [newSlot.id]: false }));
+      setGamePickerState({ open: false, mode: 'add' });
+      showToast(`➕ Aggiunto BOX ${gameSlots.length + 1}: "${newSlot.titolo}"!`);
+      setTimeout(() => {
+        document.getElementById(`setup-slot-${newSlot.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+    }
+  };
+
+  const handleRemoveSlot = (slot: GameSlot, boxNum: number) => {
+    const filled = countSlotFilledQuestions(slot);
+    if (
+      filled > 0 &&
+      !confirm(
+        `Vuoi rimuovere BOX ${boxNum} ("${slot.titolo || getModuleMeta(slot.moduleType).name}")? Contiene ${filled} elementi compilati che verranno rimossi da questa edizione.`
+      )
+    ) {
+      return;
+    }
+    setState((prev) => {
+      const slots = resolveGameSlots(prev);
+      const idx = slots.findIndex((s) => s.id === slot.id);
+      if (idx === -1) return prev;
+      const nextSlots = slots.filter((s) => s.id !== slot.id);
+      // Riallinea targetBox di Nadia e Max dopo la rimozione
+      const remapBox = (oldBox: number) => {
+        if (oldBox === boxNum) return Math.min(Math.max(1, nextSlots.length), 1);
+        if (oldBox > boxNum) return oldBox - 1;
+        return oldBox;
+      };
+      const nextNadia = prev.nadia
+        ? {
+            ...prev.nadia,
+            domande: (prev.nadia.domande || []).map((q) => ({
+              ...q,
+              targetBox: remapBox(Number(q.targetBox)),
+            })),
+          }
+        : prev.nadia;
+      const nextMax = prev.max
+        ? { ...prev.max, targetBox: remapBox(Number(prev.max.targetBox)) }
+        : prev.max;
+      return applyGameSlotsToState({ ...prev, nadia: nextNadia, max: nextMax }, nextSlots);
+    });
+    showToast(`🗑️ BOX ${boxNum} rimosso dal torneo.`);
+  };
+
+  const renderDynamicSlotOptgroups = (keyPrefix: string) =>
+    gameSlots.map((slot, idx) => {
+      const boxNum = idx + 1;
+      const meta = getModuleMeta(slot.moduleType);
+      const labelTitle = slot.titolo || meta.name;
+      if (slot.moduleType === 'finale_squadre') {
+        return (
+          <optgroup key={`${keyPrefix}_${slot.id}`} label={`BOX ${boxNum} — ${labelTitle}`}>
+            <option value={`${boxNum}_1`}>BOX {boxNum} — {labelTitle}</option>
+          </optgroup>
+        );
+      }
+      const count = Math.max(1, getSlotQuestionCount(slot));
+      const itemLabel =
+        slot.moduleType === 'password'
+          ? 'Manche'
+          : slot.moduleType === 'frase_tempo'
+            ? 'Frase'
+            : slot.moduleType === 'cruciverba'
+              ? 'Livello'
+              : 'Domanda';
+      return (
+        <optgroup
+          key={`${keyPrefix}_${slot.id}`}
+          label={`BOX ${boxNum} — ${labelTitle} (${count} ${itemLabel})`}
+        >
+          {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
+            <option key={`${keyPrefix}_${slot.id}_${n}`} value={`${boxNum}_${n}`}>
+              BOX {boxNum} — {itemLabel} #{n}
+            </option>
+          ))}
+        </optgroup>
+      );
+    });
+
   const collapsedCount = ALL_SETUP_SECTION_KEYS.filter((key) => collapsedSections[key]).length;
-  const allSectionsCollapsed = collapsedCount === ALL_SETUP_SECTION_KEYS.length;
+  const allSlotsCollapsed = gameSlots.every((s) => Boolean(collapsedSlots[s.id]));
+  const allSectionsCollapsed = collapsedCount === ALL_SETUP_SECTION_KEYS.length && allSlotsCollapsed;
 
   const setAllSectionsCollapsed = (collapsed: boolean) => {
     const next = ALL_SETUP_SECTION_KEYS.reduce(
@@ -1443,6 +1701,11 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       {} as Record<SetupSectionKey, boolean>
     );
     setCollapsedSections(next);
+    const nextSlotsCollapsed: Record<string, boolean> = {};
+    gameSlots.forEach((s) => {
+      nextSlotsCollapsed[s.id] = collapsed;
+    });
+    setCollapsedSlots(nextSlotsCollapsed);
   };
 
   const handleToggleAllSections = () => {
@@ -1504,180 +1767,34 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const handleGioco4FraseChange = (idx: number, val: string) => {
-    setState(prev => {
-      const newFrasi = [...(prev.gioco4?.frasi || [])];
-      const current = normalizeFraseTempoItem(newFrasi[idx] || '');
-      // Cambiando la frase, le posizioni selezionate non sono più affidabili.
-      newFrasi[idx] = { ...current, testo: val, lettereVisibili: [] };
-      return {
-        ...prev,
-        gioco4: {
-          ...prev.gioco4,
-          frasi: newFrasi,
-        },
-      };
-    });
-  };
-
-  const handleAddGioco4Frase = () => {
-    setState(prev => ({
-      ...prev,
-      gioco4: {
-        ...prev.gioco4,
-        frasi: [...(prev.gioco4?.frasi || []), createDefaultFraseTempoItem()],
-      },
-    }));
-  };
-
-  const handleGioco4BackgroundChange = (idx: number, sfondo: string) => {
-    setState(prev => {
-      const frasi = [...(prev.gioco4?.frasi || [])];
-      frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), sfondo };
-      return { ...prev, gioco4: { ...prev.gioco4, frasi } };
-    });
-  };
-
-  const handleGioco4ConfermaAudioChange = (idx: number, confermaAudio: string) => {
-    setState(prev => {
-      const frasi = [...(prev.gioco4?.frasi || [])];
-      frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), confermaAudio };
-      return { ...prev, gioco4: { ...prev.gioco4, frasi } };
-    });
-  };
-
-  const handleGioco4IndizioChange = (idx: number, indizio: string) => {
-    setState(prev => {
-      const frasi = [...(prev.gioco4?.frasi || [])];
-      frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), indizio };
-      return { ...prev, gioco4: { ...prev.gioco4, frasi } };
-    });
-  };
-
-  const handleGioco4BonusChange = (idx: number, bonus: string) => {
-    setState(prev => {
-      const frasi = [...(prev.gioco4?.frasi || [])];
-      frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), bonus };
-      return { ...prev, gioco4: { ...prev.gioco4, frasi } };
-    });
-  };
-
-  const handleGioco4PuntiChange = (idx: number, punti: number) => {
-    setState(prev => {
-      const frasi = [...(prev.gioco4?.frasi || [])];
-      frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), punti };
-      return { ...prev, gioco4: { ...prev.gioco4, frasi } };
-    });
-  };
-
-  const handleGioco4NoteChange = (idx: number, notePresentatore: string) => {
-    setState(prev => {
-      const frasi = [...(prev.gioco4?.frasi || [])];
-      frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), notePresentatore };
-      return { ...prev, gioco4: { ...prev.gioco4, frasi } };
-    });
-  };
-
-  const toggleGioco4VisibleLetter = (idx: number, tokenIndex: number) => {
-    setState(prev => {
-      const frasi = [...(prev.gioco4?.frasi || [])];
-      const item = normalizeFraseTempoItem(frasi[idx] || '');
-      const visible = new Set(item.lettereVisibili || []);
-      if (visible.has(tokenIndex)) visible.delete(tokenIndex); else visible.add(tokenIndex);
-      frasi[idx] = { ...item, lettereVisibili: [...visible].sort((a, b) => a - b) };
-      return { ...prev, gioco4: { ...prev.gioco4, frasi } };
-    });
-  };
-
-  const handleRemoveGioco4Frase = (idx: number) => {
-    setState(prev => ({
-      ...prev,
-      gioco4: {
-        ...prev.gioco4,
-        frasi: (prev.gioco4?.frasi || []).filter((_, i) => i !== idx),
-      },
-    }));
-  };
-
-  const handleMoveGioco4Frase = (fromIdx: number, direction: 'up' | 'down' | number) => {
-    let targetIdx = fromIdx;
-    if (direction === 'up') {
-      targetIdx = fromIdx - 1;
-    } else if (direction === 'down') {
-      targetIdx = fromIdx + 1;
-    } else if (typeof direction === 'number') {
-      targetIdx = direction;
-    }
-
-    const currentFrasi = state.gioco4?.frasi || [];
-    if (fromIdx < 0 || fromIdx >= currentFrasi.length || targetIdx < 0 || targetIdx >= currentFrasi.length || targetIdx === fromIdx) {
-      return;
-    }
-
-    const oldIndices = currentFrasi.map((_, i) => i);
-    const [movedOldIdx] = oldIndices.splice(fromIdx, 1);
-    oldIndices.splice(targetIdx, 0, movedOldIdx);
-
-    const oldToNewMap: Record<number, number> = {};
-    oldIndices.forEach((origIdx, newIdx) => {
-      oldToNewMap[origIdx + 1] = newIdx + 1;
-    });
-
-    const frasi = [...currentFrasi];
-    const [moved] = frasi.splice(fromIdx, 1);
-    frasi.splice(targetIdx, 0, moved);
-
-    const updatedNadiaDomande = (state.nadia?.domande || []).map((nq) => {
-      if (nq.targetBox === 4 && oldToNewMap[nq.targetQuestion]) {
-        return {
-          ...nq,
-          targetQuestion: oldToNewMap[nq.targetQuestion],
-        };
+  const clearLiveGameplayState = () => {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key) {
+        if (
+          key.startsWith('playstate_') ||
+          key.startsWith('password_') ||
+          key === 'imperio_quiz_scores'
+        ) {
+          keysToRemove.push(key);
+        }
       }
-      return nq;
-    }).sort((a, b) => (a.targetBox * 1000 + a.targetQuestion) - (b.targetBox * 1000 + b.targetQuestion));
-
-    setState((prev) => {
-      const nadia = normalizeNadia(prev.nadia, getDefaultSetupState().nadia!);
-      return {
-        ...prev,
-        nadia: {
-          ...nadia,
-          domande: updatedNadiaDomande,
-        },
-        gioco4: {
-          ...prev.gioco4,
-          frasi,
-        },
-      };
+    }
+    keysToRemove.forEach((key) => {
+      localStorage.removeItem(key);
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: null }));
+      if ((window as any).electron?.broadcastState) {
+        (window as any).electron.broadcastState({
+          localStorageUpdate: { key, value: null },
+        });
+      }
     });
-    showToast(`Frase #${fromIdx + 1} spostata alla posizione #${targetIdx + 1}`);
   };
 
   const handleResetSession = () => {
     if (confirm("Sei sicuro di voler azzerare tutti gli stati interattivi dei giochi (step svelati, timer, parole indovinate) e tutti i punteggi delle squadre? I contenuti del setup (canzoni, immagini, definizioni) non verranno persi.")) {
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key) {
-          if (
-            key.startsWith('playstate_') || 
-            key.startsWith('password_') || 
-            key === 'imperio_quiz_scores'
-          ) {
-            keysToRemove.push(key);
-          }
-        }
-      }
-      keysToRemove.forEach(key => {
-        localStorage.removeItem(key);
-        window.dispatchEvent(new StorageEvent('storage', { key, newValue: null }));
-        if ((window as any).electron?.broadcastState) {
-          (window as any).electron.broadcastState({
-            localStorageUpdate: { key, value: null }
-          });
-        }
-      });
+      clearLiveGameplayState();
       showToast('🔄 Stati dei giochi e punteggi azzerati!');
     }
   };
@@ -1739,9 +1856,11 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     const placedNadiaIndices = new Set<number>();
 
     const formatNadiaSlotLabel = (box: number, question: number): string => {
-      if (box === 3) return `BOX 3 — Manche #${question}`;
-      if (box === 4) return `BOX 4 — Frase #${question}`;
-      if (box === 5) return `BOX 5 — Finale a Squadre`;
+      const targetSlot = gameSlots[box - 1];
+      if (targetSlot?.moduleType === 'password') return `BOX ${box} — Manche #${question}`;
+      if (targetSlot?.moduleType === 'frase_tempo') return `BOX ${box} — Frase #${question}`;
+      if (targetSlot?.moduleType === 'finale_squadre') return `BOX ${box} — ${targetSlot.titolo || 'Finale a Squadre'}`;
+      if (targetSlot?.moduleType === 'cruciverba') return `BOX ${box} — Cruciverba #${question}`;
       return `BOX ${box} — Domanda #${question}`;
     };
 
@@ -1790,237 +1909,305 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       return html;
     };
 
-    // ── GIOCO 1 ──────────────────────────────────────────────────────────────
-    sectionsHtml += `<section class="game-section">
-      <h2>🎵 GIOCO 1 — Il mio nome è nessuno</h2>`;
-    const g1ReportKeys = Array.from(
-      new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...Object.keys(state.gioco1?.questions || {}).map(Number)])
-    )
-      .filter((n) => !Number.isNaN(n) && n >= 1)
-      .sort((a, b) => a - b);
-    for (const i of g1ReportKeys) {
-      const q = state.gioco1.questions[i];
-      if (q) {
-        const tipo = q.tipo || 'canzone';
-        if (tipo === 'canzone') {
-          const c = q.canzone;
-          if (c.titolo || c.indizi?.some(v => v)) {
-            sectionsHtml += `<div class="slide-block">
-              <div class="slide-num">Domanda ${i} — Tipo: Canzone</div>
-              <table>
-                <tr><th>Titolo</th><td>${c.titolo || '—'}</td></tr>
-                <tr><th>Anno</th><td>${c.anno || '—'}</td></tr>
-                ${(c.indizi || []).map((ind, j) => `<tr><th>Indizio ${j + 1}</th><td>${ind || '—'}</td></tr>`).join('')}
-                <tr><th>Audio strumenti (5)</th><td>${(c.audioFiles || []).map((f, j) => `S${j + 1}: ${fileLabel(f)}`).join(' &nbsp;|&nbsp; ')}</td></tr>
-                <tr><th>Soluzione Audio</th><td>${fileLabel(c.soluzioneAudio)}</td></tr>
-                ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
-              </table>
-            </div>`;
-          }
-        } else {
-          const im = q.immagine;
-          if (im.soluzione || im.indizi?.some(v => v)) {
-            sectionsHtml += `<div class="slide-block">
-              <div class="slide-num">Domanda ${i} — Tipo: Immagine</div>
-              <table>
-                ${im.categoria ? `<tr><th>Categoria</th><td>${im.categoria}</td></tr>` : ''}
-                <tr><th>Soluzione</th><td>${im.soluzione || '—'}</td></tr>
-                ${(im.indizi || []).map((ind, j) => `<tr><th>Indizio ${j + 1}</th><td>${ind || '—'}</td></tr>`).join('')}
-                <tr><th>Immagine</th><td>${fileLabel(im.immagineJpg)}</td></tr>
-                <tr><th>Audio conferma</th><td>${fileLabel(im.confermaAudio)}</td></tr>
-                ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
-              </table>
-            </div>`;
-          }
-        }
-      }
-      sectionsHtml += renderNadiaForSlot(1, i);
-    }
-    sectionsHtml += renderRemainingNadiaForBox(1);
-    sectionsHtml += `</section>`;
+    // ── GIOCHI DINAMICI (BOX 1..N DA REGISTRO MODULARE) ───────────────────────
+    gameSlots.forEach((slot, slotIdx) => {
+      const boxNum = slotIdx + 1;
+      const meta = getModuleMeta(slot.moduleType);
+      const slotData = (slot.data || {}) as any;
+      const slotTitle = slot.titolo || slotData.titolo || meta.name;
 
-    // ── GIOCO 2 ──────────────────────────────────────────────────────────────
-    sectionsHtml += `<section class="game-section">
-      <h2>🎼 GIOCO 2 — Classifica</h2>`;
-    const g2ReportKeys = Object.keys(state.gioco2?.questions || {})
-      .map(Number)
-      .filter((n) => !Number.isNaN(n) && n >= 1)
-      .sort((a, b) => a - b);
-    const activeG2ReportKeys = g2ReportKeys.length > 0 ? g2ReportKeys : [1, 2, 3, 4, 5, 6];
-    for (const i of activeG2ReportKeys) {
-      const q = state.gioco2.questions[i];
-      if (q) {
-        const tipo = q.tipo || 'canzone';
-        if (tipo === 'canzone') {
-          const c = q.canzone;
-          if (c.titolo || c.artista || c.indizi?.some(v => v)) {
-            sectionsHtml += `<div class="slide-block">
-              <div class="slide-num">Domanda ${i} — Tipo: Classifica Musicale</div>
-              <table>
-                <tr><th>Domanda</th><td>${c.domanda || '—'}</td></tr>
-                <tr><th>Titolo</th><td>${c.titolo || '—'}</td></tr>
-                <tr><th>Artista</th><td>${c.artista || '—'}</td></tr>
-                <tr><th>Info</th><td>${c.info || '—'}</td></tr>
-                ${(c.risposte || []).map((r, j) => `<tr><th>Strumento ${j + 1}</th><td><strong>${r || '—'}</strong> — ${c.indizi?.[j] || '—'}</td></tr>`).join('')}
-                <tr><th>Soluzione Audio</th><td>${fileLabel(c.soluzioneAudio)}</td></tr>
-                ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
-              </table>
-            </div>`;
+      if (slot.moduleType === 'nessuno') {
+        sectionsHtml += `<section class="game-section">
+          <h2>🎵 BOX ${boxNum} — ${escapeHtml(slotTitle)}</h2>`;
+        const qKeys = Array.from(
+          new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...Object.keys(slotData.questions || {}).map(Number)])
+        )
+          .filter((n) => !Number.isNaN(n) && n >= 1)
+          .sort((a, b) => a - b);
+        for (const i of qKeys) {
+          const q = slotData.questions?.[i];
+          if (q) {
+            const tipo = q.tipo || 'canzone';
+            if (tipo === 'canzone') {
+              const c = q.canzone || {};
+              if (c.titolo || c.indizi?.some((v: string) => v)) {
+                sectionsHtml += `<div class="slide-block">
+                  <div class="slide-num">Domanda ${i} — Tipo: Canzone</div>
+                  <table>
+                    <tr><th>Titolo</th><td>${escapeHtml(c.titolo) || '—'}</td></tr>
+                    <tr><th>Anno</th><td>${escapeHtml(c.anno) || '—'}</td></tr>
+                    ${(c.indizi || []).map((ind: string, j: number) => `<tr><th>Indizio ${j + 1}</th><td>${escapeHtml(ind) || '—'}</td></tr>`).join('')}
+                    <tr><th>Audio strumenti (5)</th><td>${(c.audioFiles || []).map((f: string, j: number) => `S${j + 1}: ${fileLabel(f)}`).join(' &nbsp;|&nbsp; ')}</td></tr>
+                    <tr><th>Soluzione Audio</th><td>${fileLabel(c.soluzioneAudio)}</td></tr>
+                    ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${escapeHtml(q.notePresentatore)}</td></tr>` : ''}
+                  </table>
+                </div>`;
+              }
+            } else {
+              const im = q.immagine || {};
+              if (im.soluzione || im.indizi?.some((v: string) => v)) {
+                sectionsHtml += `<div class="slide-block">
+                  <div class="slide-num">Domanda ${i} — Tipo: Immagine</div>
+                  <table>
+                    ${im.categoria ? `<tr><th>Categoria</th><td>${escapeHtml(im.categoria)}</td></tr>` : ''}
+                    <tr><th>Soluzione</th><td>${escapeHtml(im.soluzione) || '—'}</td></tr>
+                    ${(im.indizi || []).map((ind: string, j: number) => `<tr><th>Indizio ${j + 1}</th><td>${escapeHtml(ind) || '—'}</td></tr>`).join('')}
+                    <tr><th>Immagine</th><td>${fileLabel(im.immagineJpg)}</td></tr>
+                    <tr><th>Audio conferma</th><td>${fileLabel(im.confermaAudio)}</td></tr>
+                    ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${escapeHtml(q.notePresentatore)}</td></tr>` : ''}
+                  </table>
+                </div>`;
+              }
+            }
           }
-        } else {
-          const im = q.immagine;
-          if (im.soluzioneTesto || im.lista10?.some(v => v)) {
-            sectionsHtml += `<div class="slide-block">
-              <div class="slide-num">Domanda ${i} — Tipo: Classifica Immagine</div>
-              <table>
-                <tr><th>Domanda</th><td>${im.domanda || '—'}</td></tr>
-                ${im.categoria ? `<tr><th>Categoria</th><td>${im.categoria}</td></tr>` : ''}
-                <tr><th>Soluzione</th><td>${im.soluzioneTesto || '—'}</td></tr>
-                ${(im.lista10 || []).map((r, j) => `<tr><th>Indizio ${j + 1}</th><td>${r || '—'}</td></tr>`).join('')}
-                <tr><th>Immagine</th><td>${fileLabel(im.immagineJpg)}</td></tr>
-                <tr><th>Soluzione Audio</th><td>${fileLabel(im.soluzioneAudio)}</td></tr>
-                ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
-              </table>
-            </div>`;
-          }
+          sectionsHtml += renderNadiaForSlot(boxNum, i);
         }
-      }
-      sectionsHtml += renderNadiaForSlot(2, i);
-    }
-    sectionsHtml += renderRemainingNadiaForBox(2);
-    sectionsHtml += `</section>`;
-
-    // ── GIOCO 3 — PASSWORD SQUADRE ────────────────────────────────────────────
-    sectionsHtml += `<section class="game-section">
-      <h2>🔑 GIOCO 3 — Password Squadre</h2>`;
-    for (let i = 1; i <= 3; i++) {
-      const q = state.gioco3?.questions?.[i];
-      if (q) {
-        const hasContent = q.squadra1?.[0]?.parola || q.squadra2?.[0]?.parola || q.squadra3?.[0]?.parola || q.parolaBomba;
-        if (hasContent) {
-          const squadraKeys: Array<'squadra1' | 'squadra2' | 'squadra3'> = ['squadra1', 'squadra2', 'squadra3'];
-          sectionsHtml += `<div class="slide-block">
-            <div class="slide-num">Manche ${i}</div>
-            <table>
-              <tr><th>Parola Bomba</th><td>${q.parolaBomba || '—'}</td></tr>
-              <tr><th>Parole Nulle</th><td>${(q.paroleNulle || []).join(', ') || '—'}</td></tr>
-              ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${q.notePresentatore}</td></tr>` : ''}
-            </table>
-            ${squadraKeys.map((sk, si) => {
-              const words = q[sk];
-              return `<div class="sub-group">${squadreNomi[si]}
-                <table>${(words || []).map((w, wi) =>
-                  `<tr><th>Parola ${wi + 1}</th><td>${w.parola || '—'}</td></tr>`
-                ).join('')}</table>
+        sectionsHtml += renderRemainingNadiaForBox(boxNum);
+        sectionsHtml += `</section>`;
+      } else if (slot.moduleType === 'classifiche') {
+        sectionsHtml += `<section class="game-section">
+          <h2>🎼 BOX ${boxNum} — ${escapeHtml(slotTitle)}</h2>`;
+        const qKeys = Object.keys(slotData.questions || {})
+          .map(Number)
+          .filter((n) => !Number.isNaN(n) && n >= 1)
+          .sort((a, b) => a - b);
+        const activeKeys = qKeys.length > 0 ? qKeys : [1, 2, 3, 4, 5, 6];
+        for (const i of activeKeys) {
+          const q = slotData.questions?.[i];
+          if (q) {
+            const tipo = q.tipo || 'canzone';
+            if (tipo === 'canzone') {
+              const c = q.canzone || {};
+              if (c.titolo || c.artista || c.indizi?.some((v: string) => v)) {
+                sectionsHtml += `<div class="slide-block">
+                  <div class="slide-num">Domanda ${i} — Tipo: Classifica Musicale</div>
+                  <table>
+                    <tr><th>Domanda</th><td>${escapeHtml(c.domanda) || '—'}</td></tr>
+                    <tr><th>Titolo</th><td>${escapeHtml(c.titolo) || '—'}</td></tr>
+                    <tr><th>Artista</th><td>${escapeHtml(c.artista) || '—'}</td></tr>
+                    <tr><th>Info</th><td>${escapeHtml(c.info) || '—'}</td></tr>
+                    ${(c.risposte || []).map((r: string, j: number) => `<tr><th>Strumento ${j + 1}</th><td><strong>${escapeHtml(r) || '—'}</strong> — ${escapeHtml(c.indizi?.[j]) || '—'}</td></tr>`).join('')}
+                    <tr><th>Soluzione Audio</th><td>${fileLabel(c.soluzioneAudio)}</td></tr>
+                    ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${escapeHtml(q.notePresentatore)}</td></tr>` : ''}
+                  </table>
+                </div>`;
+              }
+            } else {
+              const im = q.immagine || {};
+              if (im.soluzioneTesto || im.lista10?.some((v: string) => v)) {
+                sectionsHtml += `<div class="slide-block">
+                  <div class="slide-num">Domanda ${i} — Tipo: Classifica Immagine</div>
+                  <table>
+                    <tr><th>Domanda</th><td>${escapeHtml(im.domanda) || '—'}</td></tr>
+                    ${im.categoria ? `<tr><th>Categoria</th><td>${escapeHtml(im.categoria)}</td></tr>` : ''}
+                    <tr><th>Soluzione</th><td>${escapeHtml(im.soluzioneTesto) || '—'}</td></tr>
+                    ${(im.lista10 || []).map((r: string, j: number) => `<tr><th>Indizio ${j + 1}</th><td>${escapeHtml(r) || '—'}</td></tr>`).join('')}
+                    <tr><th>Immagine</th><td>${fileLabel(im.immagineJpg)}</td></tr>
+                    <tr><th>Soluzione Audio</th><td>${fileLabel(im.soluzioneAudio)}</td></tr>
+                    ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${escapeHtml(q.notePresentatore)}</td></tr>` : ''}
+                  </table>
+                </div>`;
+              }
+            }
+          }
+          sectionsHtml += renderNadiaForSlot(boxNum, i);
+        }
+        sectionsHtml += renderRemainingNadiaForBox(boxNum);
+        sectionsHtml += `</section>`;
+      } else if (slot.moduleType === 'password') {
+        sectionsHtml += `<section class="game-section">
+          <h2>🔑 BOX ${boxNum} — ${escapeHtml(slotTitle)}</h2>`;
+        for (let i = 1; i <= 3; i++) {
+          const q = slotData.questions?.[i];
+          if (q) {
+            const hasContent = q.squadra1?.[0]?.parola || q.squadra2?.[0]?.parola || q.squadra3?.[0]?.parola || q.parolaBomba;
+            if (hasContent) {
+              const squadraKeys: Array<'squadra1' | 'squadra2' | 'squadra3'> = ['squadra1', 'squadra2', 'squadra3'];
+              sectionsHtml += `<div class="slide-block">
+                <div class="slide-num">Manche ${i}</div>
+                <table>
+                  <tr><th>Parola Bomba</th><td>${escapeHtml(q.parolaBomba) || '—'}</td></tr>
+                  <tr><th>Parole Nulle</th><td>${escapeHtml((q.paroleNulle || []).join(', ')) || '—'}</td></tr>
+                  ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${escapeHtml(q.notePresentatore)}</td></tr>` : ''}
+                </table>
+                ${squadraKeys.map((sk, si) => {
+                  const words = q[sk];
+                  return `<div class="sub-group">${escapeHtml(squadreNomi[si])}
+                    <table>${(words || []).map((w: any, wi: number) =>
+                      `<tr><th>Parola ${wi + 1}</th><td>${escapeHtml(w.parola) || '—'}</td></tr>`
+                    ).join('')}</table>
+                  </div>`;
+                }).join('')}
+                ${(q.suggerimenti && q.suggerimenti.some(Boolean)) ? `
+                  <div class="sub-group">Suggerimenti Manche (${q.suggerimenti.filter(Boolean).length} parole)
+                    <p style="font-size: 11px; margin-top: 4px; line-height: 1.5; color: #333;">${q.suggerimenti.filter(Boolean).map((s: string, idx: number) => `<strong>${idx + 1}.</strong> ${escapeHtml(s)}`).join(' &nbsp;•&nbsp; ')}</p>
+                  </div>
+                ` : ''}
               </div>`;
-            }).join('')}
-            ${(q.suggerimenti && q.suggerimenti.some(Boolean)) ? `
-              <div class="sub-group">Suggerimenti Manche (${q.suggerimenti.filter(Boolean).length} parole)
-                <p style="font-size: 11px; margin-top: 4px; line-height: 1.5; color: #333;">${q.suggerimenti.filter(Boolean).map((s, idx) => `<strong>${idx + 1}.</strong> ${s}`).join(' &nbsp;•&nbsp; ')}</p>
-              </div>
-            ` : ''}
+            }
+          }
+          sectionsHtml += renderNadiaForSlot(boxNum, i);
+        }
+        sectionsHtml += renderRemainingNadiaForBox(boxNum);
+        sectionsHtml += `</section>`;
+      } else if (slot.moduleType === 'frase_tempo') {
+        const frasi = slotData.frasi || [];
+        sectionsHtml += `<section class="game-section">
+          <h2>⏱️ BOX ${boxNum} — ${escapeHtml(slotTitle)}</h2>`;
+        if (frasi.length === 0) {
+          sectionsHtml += `<p class="empty">Nessuna frase inserita.</p>`;
+        } else {
+          const renderFrasiTable = (rowsHtml: string) => `<table class="frasi-table">
+            <thead>
+              <tr>
+                <th style="width:28px;text-align:center">#</th>
+                <th style="width:auto">Frase</th>
+                <th style="width:155px">Indizio</th>
+                <th style="width:68px;text-align:center">Bonus</th>
+                <th style="width:54px;text-align:right">Punti</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>`;
+
+          let pendingRowsHtml = '';
+          frasi.forEach((f: any, i: number) => {
+            const item = (typeof f === 'string' ? { testo: f, indizio: '', bonus: '', punti: 1000, notePresentatore: '' } : f) as any;
+            const noteStr = typeof item.notePresentatore === 'string' ? item.notePresentatore.trim() : '';
+            const hasNote = noteStr.length > 0;
+            const altClass = i % 2 === 1 ? ' is-alt' : '';
+            pendingRowsHtml += `<tr class="frase-row${hasNote ? ' has-note' : ''}${altClass}">
+              <td style="text-align:center;font-weight:700">${i + 1}</td>
+              <td class="frase-cell">${escapeHtml(item.testo) || '—'}</td>
+              <td>${escapeHtml(item.indizio) || '—'}</td>
+              <td style="text-align:center">${escapeHtml(item.bonus) || '—'}</td>
+              <td style="text-align:right">${item.punti ?? 1000}</td>
+            </tr>`;
+            if (hasNote) {
+              pendingRowsHtml += `<tr class="frase-note-row${altClass}">
+                <td colspan="5" class="frase-note-cell"><strong>Note Relatore:</strong> ${escapeHtml(noteStr).replace(/\n/g, '<br/>')}</td>
+              </tr>`;
+            }
+
+            const nadiaHtml = renderNadiaForSlot(boxNum, i + 1);
+            if (nadiaHtml) {
+              sectionsHtml += renderFrasiTable(pendingRowsHtml);
+              pendingRowsHtml = '';
+              sectionsHtml += nadiaHtml;
+            }
+          });
+          if (pendingRowsHtml) {
+            sectionsHtml += renderFrasiTable(pendingRowsHtml);
+          }
+        }
+        sectionsHtml += renderRemainingNadiaForBox(boxNum);
+        sectionsHtml += `</section>`;
+      } else if (slot.moduleType === 'finale_squadre') {
+        const domandeG5 = slotData.domande || [];
+        sectionsHtml += `<section class="game-section">
+          <h2>🎲 BOX ${boxNum} — ${escapeHtml(slotTitle)}</h2>`;
+        if (domandeG5.length === 0) {
+          sectionsHtml += `<p class="empty">Nessuna domanda configurata per la finale.</p>`;
+        } else {
+          sectionsHtml += `<table class="g5-table">
+            <thead>
+              <tr>
+                <th style="width:30px;text-align:center">#</th>
+                <th style="width:72px;text-align:center">Tempo</th>
+                <th style="width:auto">Domanda</th>
+                <th style="width:160px">Risposta</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${domandeG5.map((d: any) => {
+                const badgeBg = d.tempo === 'passato' ? '#e0f2fe' : d.tempo === 'futuro' ? '#fef3c7' : '#dcfce7';
+                const badgeColor = d.tempo === 'passato' ? '#0369a1' : d.tempo === 'futuro' ? '#b45309' : '#15803d';
+                return `<tr>
+                  <td style="text-align:center;font-weight:bold">${d.numero}</td>
+                  <td style="text-align:center;padding:4px 4px">
+                    <span style="display:inline-block;padding:2px 5px;border-radius:10px;font-size:7.2pt;font-weight:bold;text-transform:uppercase;white-space:nowrap;background:${badgeBg};color:${badgeColor}">
+                      ${escapeHtml(d.tempo)}
+                    </span>
+                  </td>
+                  <td style="font-weight:500">${escapeHtml(d.testo).replace(/\n/g, '<br/>') || '—'}</td>
+                  <td style="font-weight:bold;color:#1e293b">${escapeHtml(d.risposta).replace(/\n/g, '<br/>') || '—'}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>`;
+        }
+        if (slotData.notePresentatore) {
+          sectionsHtml += `<div class="sub-group">Note Presentatore
+            <p style="font-size:10pt;color:#333;margin-top:4px">${escapeHtml(slotData.notePresentatore)}</p>
           </div>`;
         }
-      }
-      sectionsHtml += renderNadiaForSlot(3, i);
-    }
-    sectionsHtml += renderRemainingNadiaForBox(3);
-    sectionsHtml += `</section>`;
-
-    // ── GIOCO 4 — FRASE TEMPO ─────────────────────────────────────────────────
-    const frasi = state.gioco4?.frasi || [];
-    sectionsHtml += `<section class="game-section">
-      <h2>⏱️ GIOCO 4 — Frase Tempo</h2>`;
-    if (frasi.length === 0) {
-      sectionsHtml += `<p class="empty">Nessuna frase inserita.</p>`;
-    } else {
-      const renderFrasiTable = (rowsHtml: string) => `<table class="frasi-table">
-        <thead>
-          <tr>
-            <th style="width:28px;text-align:center">#</th>
-            <th style="width:auto">Frase</th>
-            <th style="width:155px">Indizio</th>
-            <th style="width:68px;text-align:center">Bonus</th>
-            <th style="width:54px;text-align:right">Punti</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>`;
-
-      let pendingRowsHtml = '';
-      frasi.forEach((f, i) => {
-        const item = (typeof f === 'string' ? { testo: f, indizio: '', bonus: '', punti: 1000, notePresentatore: '' } : f) as any;
-        const noteStr = typeof item.notePresentatore === 'string' ? item.notePresentatore.trim() : '';
-        const hasNote = noteStr.length > 0;
-        const altClass = i % 2 === 1 ? ' is-alt' : '';
-        pendingRowsHtml += `<tr class="frase-row${hasNote ? ' has-note' : ''}${altClass}">
-          <td style="text-align:center;font-weight:700">${i + 1}</td>
-          <td class="frase-cell">${escapeHtml(item.testo) || '—'}</td>
-          <td>${escapeHtml(item.indizio) || '—'}</td>
-          <td style="text-align:center">${escapeHtml(item.bonus) || '—'}</td>
-          <td style="text-align:right">${item.punti ?? 1000}</td>
-        </tr>`;
-        if (hasNote) {
-          pendingRowsHtml += `<tr class="frase-note-row${altClass}">
-            <td colspan="5" class="frase-note-cell"><strong>Note Relatore:</strong> ${escapeHtml(noteStr).replace(/\n/g, '<br/>')}</td>
-          </tr>`;
+        sectionsHtml += renderRemainingNadiaForBox(boxNum);
+        sectionsHtml += `</section>`;
+      } else if (slot.moduleType === 'cruciverba') {
+        const livelli = Array.isArray(slotData.livelli) ? slotData.livelli : [];
+        sectionsHtml += `<section class="game-section">
+          <h2>🧩 BOX ${boxNum} — ${escapeHtml(slotTitle)}</h2>`;
+        if (livelli.length === 0) {
+          sectionsHtml += `<p class="empty">Nessun livello di cruciverba configurato.</p>`;
+        } else {
+          livelli.forEach((lv: any, i: number) => {
+            const entries: Array<any> = Array.isArray(lv.parole) ? lv.parole : [];
+            sectionsHtml += `<div class="slide-block">
+              <div class="slide-num">Livello ${i + 1}${lv.tema ? ` — Tema: ${escapeHtml(lv.tema)}` : ''}</div>
+              <table>
+                ${entries
+                  .map((entry, wi) => {
+                    const word = typeof entry === 'string' ? entry : entry?.parola || '';
+                    const def = typeof entry === 'string' ? '' : entry?.definizione || '';
+                    return `<tr><th>Parola ${wi + 1}</th><td><strong>${escapeHtml(word) || '—'}</strong>${def ? ` — ${escapeHtml(def)}` : ''}</td></tr>`;
+                  })
+                  .join('')}
+                ${lv.notePresentatore ? `<tr><th>Note Presentatore</th><td>${escapeHtml(lv.notePresentatore)}</td></tr>` : ''}
+              </table>
+            </div>`;
+            sectionsHtml += renderNadiaForSlot(boxNum, i + 1);
+          });
         }
-
-        const nadiaHtml = renderNadiaForSlot(4, i + 1);
-        if (nadiaHtml) {
-          sectionsHtml += renderFrasiTable(pendingRowsHtml);
-          pendingRowsHtml = '';
-          sectionsHtml += nadiaHtml;
+        sectionsHtml += renderRemainingNadiaForBox(boxNum);
+        sectionsHtml += `</section>`;
+      } else if (slot.moduleType === 'custom_quiz') {
+        const domande = Array.isArray(slotData.domande) ? slotData.domande : [];
+        sectionsHtml += `<section class="game-section">
+          <h2>🎯 BOX ${boxNum} — ${escapeHtml(slotTitle)}</h2>`;
+        if (domande.length === 0) {
+          sectionsHtml += `<p class="empty">Nessuna domanda configurata per questo gioco personalizzato.</p>`;
+        } else {
+          domande.forEach((q: any, i: number) => {
+            const isOpen = q.modalita === 'open';
+            const letters = ['A', 'B', 'C', 'D'];
+            const correctIdx = typeof q.rispostaCorrettaIdx === 'number' ? q.rispostaCorrettaIdx : 0;
+            sectionsHtml += `<div class="slide-block">
+              <div class="slide-num">Domanda ${i + 1} — ${isOpen ? 'Risposta Aperta' : 'Scelta Multipla'}${q.categoria ? ` • ${escapeHtml(q.categoria)}` : ''} • ${q.punti ?? slotData.puntiDefault ?? 1000} pt</div>
+              <table>
+                <tr><th>Domanda</th><td><strong>${escapeHtml(q.domanda) || '—'}</strong></td></tr>
+                ${
+                  isOpen
+                    ? `<tr><th>Soluzione</th><td><strong>${escapeHtml(q.rispostaAperta) || '—'}</strong></td></tr>
+                       ${(q.indizi || []).filter(Boolean).map((ind: string, j: number) => `<tr><th>Indizio ${j + 1}</th><td>${escapeHtml(ind)}</td></tr>`).join('')}`
+                    : (q.opzioni || [])
+                        .map((opt: string, oi: number) =>
+                          oi === correctIdx
+                            ? `<tr class="nadia-correct"><th>Opzione ${letters[oi]} (ESATTA)</th><td class="nadia-correct-val">✓ ${letters[oi]} — ${escapeHtml(opt) || '—'}</td></tr>`
+                            : `<tr><th>Opzione ${letters[oi]}</th><td>${letters[oi]} — ${escapeHtml(opt) || '—'}</td></tr>`
+                        )
+                        .join('')
+                }
+                ${q.mediaUrl ? `<tr><th>Media</th><td>${fileLabel(q.mediaUrl)}</td></tr>` : ''}
+                ${q.notePresentatore ? `<tr><th>Note Presentatore</th><td>${escapeHtml(q.notePresentatore)}</td></tr>` : ''}
+              </table>
+            </div>`;
+            sectionsHtml += renderNadiaForSlot(boxNum, i + 1);
+          });
         }
-      });
-      if (pendingRowsHtml) {
-        sectionsHtml += renderFrasiTable(pendingRowsHtml);
+        sectionsHtml += renderRemainingNadiaForBox(boxNum);
+        sectionsHtml += `</section>`;
       }
-    }
-    sectionsHtml += renderRemainingNadiaForBox(4);
-    sectionsHtml += `</section>`;
-
-    // ── GIOCO 5 — FINALE A SQUADRE ────────────────────────────────────────────
-    const domandeG5 = state.gioco5?.domande || [];
-    sectionsHtml += `<section class="game-section">
-      <h2>🎲 GIOCO 5 — ${state.gioco5?.titolo || 'Finale a Squadre'}</h2>`;
-    if (domandeG5.length === 0) {
-      sectionsHtml += `<p class="empty">Nessuna domanda configurata per la finale.</p>`;
-    } else {
-      sectionsHtml += `<table class="g5-table">
-        <thead>
-          <tr>
-            <th style="width:30px;text-align:center">#</th>
-            <th style="width:72px;text-align:center">Tempo</th>
-            <th style="width:auto">Domanda</th>
-            <th style="width:160px">Risposta</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${domandeG5.map((d) => {
-            const badgeBg = d.tempo === 'passato' ? '#e0f2fe' : d.tempo === 'futuro' ? '#fef3c7' : '#dcfce7';
-            const badgeColor = d.tempo === 'passato' ? '#0369a1' : d.tempo === 'futuro' ? '#b45309' : '#15803d';
-            return `<tr>
-              <td style="text-align:center;font-weight:bold">${d.numero}</td>
-              <td style="text-align:center;padding:4px 4px">
-                <span style="display:inline-block;padding:2px 5px;border-radius:10px;font-size:7.2pt;font-weight:bold;text-transform:uppercase;white-space:nowrap;background:${badgeBg};color:${badgeColor}">
-                  ${escapeHtml(d.tempo)}
-                </span>
-              </td>
-              <td style="font-weight:500">${escapeHtml(d.testo).replace(/\n/g, '<br/>') || '—'}</td>
-              <td style="font-weight:bold;color:#1e293b">${escapeHtml(d.risposta).replace(/\n/g, '<br/>') || '—'}</td>
-            </tr>`;
-          }).join('')}
-        </tbody>
-      </table>`;
-    }
-    if (state.gioco5?.notePresentatore) {
-      sectionsHtml += `<div class="sub-group">Note Presentatore
-        <p style="font-size:10pt;color:#333;margin-top:4px">${state.gioco5.notePresentatore}</p>
-      </div>`;
-    }
-    sectionsHtml += renderRemainingNadiaForBox(5);
-    sectionsHtml += `</section>`;
+    });
 
     // Fallback: eventuali domande Nadia non collegate ai Box 1-5
     const unplacedNadiaHtml = validNadia
@@ -2264,9 +2451,29 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   };
 
   const persistSetupState = async (nextState: QuizSetupState, toastMsg: string) => {
+    if (activeEditionRef.current?.locked) {
+      showToast(`🔒 "${activeEditionRef.current.name}" è protetta come preset. Sbloccala o crea una Nuova Edizione per salvare modifiche.`);
+      return;
+    }
     try {
       const cleanState = sanitizeSetupStateWithKnownAssets(nextState);
       setState(cleanState);
+
+      const isElectron = (window as any).electron !== undefined;
+      if (isElectron) {
+        try {
+          const writeRes = await (window as any).electron.writeSetupFile(cleanState);
+          if (writeRes?.locked) {
+            showToast(`🔒 ${writeRes.error || 'Edizione protetta in sola lettura.'}`);
+            return;
+          }
+          console.log('[Setup] Salvato con successo nel file JSON dell’edizione attiva.');
+          void refreshEditionsList();
+        } catch (err) {
+          console.error('[Setup] Errore nel salvataggio su file condiviso:', err);
+        }
+      }
+
       await saveSetupStateDb(cleanState);
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(cleanState));
@@ -2281,16 +2488,6 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             detail: { key: 'playstate_team_names', value: serializedNames },
           }));
         } catch {}
-      }
-
-      const isElectron = (window as any).electron !== undefined;
-      if (isElectron) {
-        try {
-          await (window as any).electron.writeSetupFile(cleanState);
-          console.log('[Setup] Salvato con successo nel file JSON condiviso.');
-        } catch (err) {
-          console.error('[Setup] Errore nel salvataggio su file condiviso:', err);
-        }
       }
 
       if ((window as any).electron?.broadcastState) {
@@ -2308,6 +2505,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   };
 
   const persistScalettaQuietly = async (nextScaletta: ScalettaConfig) => {
+    if (activeEditionRef.current?.locked) return;
     try {
       const nextState: QuizSetupState = {
         ...stateRef.current,
@@ -2321,6 +2519,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       if ((window as any).electron?.writeSetupFile) {
         try {
           await (window as any).electron.writeSetupFile(cleanState);
+          void refreshEditionsList();
         } catch {}
       }
       if ((window as any).electron?.broadcastState) {
@@ -2334,7 +2533,11 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   };
 
   const handleSave = async () => {
-    await persistSetupState(state, '✅ Configurazioni salvate e sincronizzate nel file di progetto!');
+    if (activeEditionRef.current?.locked) {
+      showToast(`🔒 "${activeEditionRef.current.name}" è bloccata come preset. Sbloccala o duplicala da Archivio Edizioni.`);
+      return;
+    }
+    await persistSetupState(state, `✅ Edizione "${activeEditionRef.current?.name || 'corrente'}" salvata!`);
   };
 
   const syncNadiaPlaystateOrders = (domande: NadiaQuestionItem[]) => {
@@ -2412,8 +2615,9 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     openPrintFallbackWindow(htmlDoc, 1220, 860, false);
   };
 
-  const handleOpenPasswordCardsPreview = async () => {
-    const questionsMap = state.gioco3?.questions || {};
+  const handleOpenPasswordCardsPreview = async (passwordSlotOverride?: QuizSetupState['gioco3']) => {
+    const targetPassword = passwordSlotOverride || state.gioco3;
+    const questionsMap = targetPassword?.questions || {};
     const orderedNums = Object.keys(questionsMap)
       .map(Number)
       .filter((n) => !Number.isNaN(n))
@@ -2433,7 +2637,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     const htmlDoc = buildPasswordCardsPrintHtml(
       manches,
       teamNames,
-      state.gioco3?.titolo || 'Password & Bussolotti'
+      targetPassword?.titolo || 'Password & Bussolotti'
     );
     if ((window as any).electron?.openHtmlPreview) {
       const res = await (window as any).electron.openHtmlPreview({
@@ -2473,12 +2677,17 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     input.value = '';
     if (!file) return;
 
+    if (activeEditionRef.current?.locked) {
+      showToast(`🔒 "${activeEditionRef.current.name}" è protetta in sola lettura. Sbloccala o crea una Nuova Edizione prima di caricare file.`);
+      return;
+    }
+
     showToast(`⏳ Caricamento in corso: ${file.name}...`);
 
     const electronApi = (window as any).electron;
     const isElectron = electronApi !== undefined;
 
-    // 1. In Electron: copia diretta su disco in Quiz/public/ senza passare Base64 via IPC
+    // 1. In Electron: copia diretta su disco nella cartella media dell'edizione attiva (zero Base64)
     if (isElectron && electronApi?.saveAssetFile) {
       let sourcePath = '';
       try {
@@ -2497,8 +2706,12 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             fileName: file.name,
             sourcePath,
           });
+          if (res?.locked) {
+            showToast(`🔒 ${res.error || 'Edizione bloccata in sola lettura.'}`);
+            return;
+          }
           if (res?.success && res?.publicUrl) {
-            console.log(`[Setup] File copiato fisicamente in public: ${res.publicUrl}`);
+            console.log(`[Setup] File salvato fisicamente: ${res.publicUrl}`);
             pendingAutoSaveRef.current = `✅ File salvato e configurazione aggiornata: ${file.name}`;
             onLoad(res.publicUrl);
             return;
@@ -2552,6 +2765,261 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   const [nadiaAudioPlaying, setNadiaAudioPlaying] = useState(false);
   const nadiaAudioRef = React.useRef<HTMLAudioElement | null>(null);
 
+  // ─── Azioni Gestione Edizioni / Preset ──────────────────────────────────────
+  const applyLoadedEditionConfig = async (rawConfig: any) => {
+    const normalized = normalizeLoadedSetupState(rawConfig);
+    clearLiveGameplayState();
+    setState(normalized);
+    setSelectedNadiaIdx(0);
+    await saveSetupStateDb(normalized);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+    } catch { /* ignore quota */ }
+    if (Array.isArray(normalized.punteggi?.nomiSquadre) && normalized.punteggi.nomiSquadre.length === 3) {
+      try {
+        const serializedNames = JSON.stringify(normalized.punteggi.nomiSquadre);
+        localStorage.setItem('playstate_team_names', serializedNames);
+        window.dispatchEvent(
+          new CustomEvent('local-storage-update', {
+            detail: { key: 'playstate_team_names', value: serializedNames },
+          })
+        );
+      } catch { /* ignore */ }
+    }
+    if ((window as any).electron?.broadcastState) {
+      (window as any).electron.broadcastState({
+        setupStateUpdate: normalized,
+        teamNames: normalized.punteggi?.nomiSquadre,
+      });
+    }
+  };
+
+  const handleOpenEditionsModal = (initialView: 'list' | 'create' = 'list') => {
+    setEditionsModalInitialView(initialView);
+    setEditionsModalOpen(true);
+    void refreshEditionsList();
+  };
+
+  const handleActivateEdition = async (editionId: string) => {
+    const api = (window as any).electron?.editions;
+    if (!api?.activate) return;
+    setEditionsBusyAction('Apertura edizione in corso...');
+    try {
+      const res = await api.activate(editionId);
+      if (res?.success && res?.config) {
+        await applyLoadedEditionConfig(res.config);
+        await refreshEditionsList();
+        setEditionsModalOpen(false);
+        showToast(`📂 Edizione aperta: "${res.edition?.name || editionId}" (stati partita azzerati)`);
+      } else {
+        showToast(`❌ ${res?.error || 'Impossibile aprire l’edizione'}`);
+      }
+    } finally {
+      setEditionsBusyAction(null);
+    }
+  };
+
+  const handleCreateEdition = async (payload: CreateEditionFormPayload) => {
+    const api = (window as any).electron?.editions;
+    if (!api?.create) return;
+
+    setEditionsBusyAction(
+      payload.mode === 'from-current'
+        ? `Copia e archiviazione "${payload.name}" con i relativi file media...`
+        : `Creazione nuova edizione "${payload.name}"...`
+    );
+    try {
+      let res: any;
+      if (payload.mode === 'from-current' && payload.sourceEditionId && api.duplicate) {
+        res = await api.duplicate(payload.sourceEditionId, {
+          name: payload.name,
+          year: payload.year,
+          description: payload.description,
+          locked: payload.locked,
+          activate: payload.activate,
+        });
+      } else {
+        const initialConfig =
+          payload.mode === 'blank'
+            ? buildBlankEditionConfig(payload.name)
+            : payload.mode === 'template'
+              ? buildTemplateEditionConfig(payload.name)
+              : sanitizeSetupStateWithKnownAssets(stateRef.current);
+
+        res = await api.create({
+          name: payload.name,
+          year: payload.year,
+          description: payload.description,
+          locked: payload.locked,
+          initialConfig,
+          bundleMedia: payload.mode === 'from-current',
+          activate: payload.activate,
+        });
+      }
+      if (res?.success) {
+        if (payload.activate && res.config) {
+          await applyLoadedEditionConfig(res.config);
+        }
+        await refreshEditionsList();
+        if (payload.activate) {
+          setEditionsModalOpen(false);
+        }
+        showToast(
+          payload.mode === 'from-current'
+            ? `✅ Edizione "${res.edition?.name}" copiata/archiviata (${res.edition?.stats?.mediaFilesCount || 0} file media)!`
+            : payload.mode === 'blank'
+              ? `✅ Edizione "${res.edition?.name}" creata completamente vuota (Tabula Rasa)!`
+              : `✅ Edizione "${res.edition?.name}" creata dal Template Base!`
+        );
+      } else {
+        showToast(`❌ ${res?.error || 'Errore creazione edizione'}`);
+      }
+    } finally {
+      setEditionsBusyAction(null);
+    }
+  };
+
+  const handleDuplicateEdition = async (sourceEdition: EditionMeta, newName: string) => {
+    const api = (window as any).electron?.editions;
+    if (!api?.duplicate) return;
+    setEditionsBusyAction(`Duplicazione di "${sourceEdition.name}" e copia dei media...`);
+    try {
+      const res = await api.duplicate(sourceEdition.id, {
+        name: newName,
+        year: new Date().getFullYear(),
+        description: `Duplicata da ${sourceEdition.name}`,
+        activate: true,
+      });
+      if (res?.success && res?.config) {
+        await applyLoadedEditionConfig(res.config);
+        await refreshEditionsList();
+        setEditionsModalOpen(false);
+        showToast(`✅ Edizione "${res.edition?.name}" duplicata e aperta!`);
+      } else {
+        showToast(`❌ ${res?.error || 'Errore durante la duplicazione'}`);
+      }
+    } finally {
+      setEditionsBusyAction(null);
+    }
+  };
+
+  const handleUpdateEditionMeta = async (
+    editionId: string,
+    updates: { name?: string; year?: number; description?: string; locked?: boolean }
+  ) => {
+    const api = (window as any).electron?.editions;
+    if (!api?.updateMeta) return;
+    setEditionsBusyAction('Aggiornamento edizione...');
+    try {
+      const res = await api.updateMeta(editionId, updates);
+      if (res?.success) {
+        await refreshEditionsList();
+        if (typeof updates.locked === 'boolean') {
+          showToast(
+            updates.locked
+              ? `🔒 "${res.edition?.name}" protetta come Preset in sola lettura.`
+              : `🔓 "${res.edition?.name}" sbloccata: ora puoi modificarla e salvare.`
+          );
+        } else {
+          showToast(`✅ Dettagli di "${res.edition?.name}" aggiornati.`);
+        }
+      } else {
+        showToast(`❌ ${res?.error || 'Errore aggiornamento metadati'}`);
+      }
+    } finally {
+      setEditionsBusyAction(null);
+    }
+  };
+
+  const handleDeleteEdition = async (edition: EditionMeta) => {
+    const api = (window as any).electron?.editions;
+    if (!api?.delete) return;
+    if (
+      !confirm(
+        `Vuoi eliminare definitivamente l'edizione "${edition.name}" e tutti i suoi ${edition.stats?.mediaFilesCount || 0} file media (${formatEditionBytes(edition.stats?.mediaSizeBytes)})? Questa operazione non è annullabile.`
+      )
+    ) {
+      return;
+    }
+    setEditionsBusyAction(`Eliminazione di "${edition.name}"...`);
+    try {
+      const res = await api.delete(edition.id);
+      if (res?.success) {
+        if (res.switchedConfig) {
+          await applyLoadedEditionConfig(res.switchedConfig);
+        }
+        await refreshEditionsList();
+        showToast(`🗑️ Edizione "${edition.name}" eliminata.`);
+      } else {
+        showToast(`❌ ${res?.error || 'Impossibile eliminare l’edizione'}`);
+      }
+    } finally {
+      setEditionsBusyAction(null);
+    }
+  };
+
+  const handlePruneEditionMedia = async (edition: EditionMeta) => {
+    const api = (window as any).electron?.editions;
+    if (!api?.pruneMedia) return;
+    setEditionsBusyAction(`Pulizia file media non usati in "${edition.name}"...`);
+    try {
+      const res = await api.pruneMedia(edition.id);
+      if (res?.success) {
+        await refreshEditionsList();
+        if (res.removedCount > 0) {
+          showToast(`🧹 Rimossi ${res.removedCount} file non usati (liberati ${formatEditionBytes(res.freedBytes)})!`);
+        } else {
+          showToast(`✅ Nessun file media superfluo trovato in "${edition.name}".`);
+        }
+      } else {
+        showToast(`❌ ${res?.error || 'Errore pulizia media'}`);
+      }
+    } finally {
+      setEditionsBusyAction(null);
+    }
+  };
+
+  const handleExportEditionPackage = async (edition: EditionMeta) => {
+    const api = (window as any).electron?.editions;
+    if (!api?.exportPackage) return;
+    setEditionsBusyAction(`Creazione pacchetto .imperio per "${edition.name}"...`);
+    try {
+      const res = await api.exportPackage(edition.id);
+      if (res?.canceled) return;
+      if (res?.success) {
+        showToast(`📦 Pacchetto esportato (${formatEditionBytes(res.sizeBytes)})!`);
+      } else {
+        showToast(`❌ ${res?.error || 'Errore durante l’esportazione'}`);
+      }
+    } finally {
+      setEditionsBusyAction(null);
+    }
+  };
+
+  const handleImportEditionPackage = async () => {
+    const api = (window as any).electron?.editions;
+    if (!api?.importPackage) return;
+    setEditionsBusyAction('Importazione pacchetto .imperio in corso...');
+    try {
+      const res = await api.importPackage();
+      if (res?.canceled) return;
+      if (res?.success) {
+        await refreshEditionsList();
+        showToast(`✅ Edizione "${res.edition?.name}" importata in archivio!`);
+      } else {
+        showToast(`❌ ${res?.error || 'Errore durante l’importazione'}`);
+      }
+    } finally {
+      setEditionsBusyAction(null);
+    }
+  };
+
+  const handleOpenEditionsFolder = async (editionId?: string) => {
+    const api = (window as any).electron?.editions;
+    if (!api?.openFolder) return;
+    await api.openFolder(editionId);
+  };
+
   const nadiaData = state.nadia || createDefaultNadiaSetup();
   const currentNadiaQ = nadiaData.domande[selectedNadiaIdx] || nadiaData.domande[0] || createDefaultNadiaQuestion();
   const currentNadiaOrder = getNadiaQuestionOrder(currentNadiaQ);
@@ -2574,18 +3042,6 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     setState((prev) => ({
       ...prev,
       max: updater(prev.max || createDefaultMaxSetup()),
-    }));
-  };
-
-  // Titoli di Coda (Box 5 #2) getters & setters
-  const titoliDiCodaData = state.gioco5?.titoliDiCoda || createDefaultTitoliDiCodaSetup();
-  const updateTitoliDiCoda = (updater: (prev: TitoliDiCodaSetup) => TitoliDiCodaSetup) => {
-    setState((prev) => ({
-      ...prev,
-      gioco5: {
-        ...prev.gioco5,
-        titoliDiCoda: updater(prev.gioco5?.titoliDiCoda || createDefaultTitoliDiCodaSetup()),
-      },
     }));
   };
 
@@ -2675,284 +3131,6 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
     audio.onended = () => setPreviewAudioUrl(null);
   };
 
-  // Box 1 Question & Data getters/setters
-  const q1Keys = Object.keys(state.gioco1?.questions || {}).map(Number).sort((a, b) => a - b);
-  const activeQ1Keys = q1Keys.length > 0 ? q1Keys : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-  const currentQ1Num = state.gioco1.selectedQuestion;
-  const currentQ1 = state.gioco1.questions[currentQ1Num] || createDefaultGioco1Question();
-
-  const handleAddQ1 = () => {
-    const nextNum = Math.max(...activeQ1Keys, 0) + 1;
-    setState((prev) => ({
-      ...prev,
-      gioco1: {
-        ...prev.gioco1,
-        selectedQuestion: nextNum,
-        questions: {
-          ...prev.gioco1.questions,
-          [nextNum]: createDefaultGioco1Question(),
-        },
-      },
-    }));
-  };
-
-  const handleRemoveQ1 = (qNum: number) => {
-    if (activeQ1Keys.length <= 1) return;
-    if (!window.confirm(`Sei sicuro di voler rimuovere la Domanda #${qNum} del Gioco 1?`)) return;
-    setState((prev) => {
-      const nextQ = { ...prev.gioco1.questions };
-      delete nextQ[qNum];
-      const remaining = Object.keys(nextQ).map(Number).sort((a, b) => a - b);
-      return {
-        ...prev,
-        gioco1: {
-          ...prev.gioco1,
-          selectedQuestion: remaining.includes(qNum) ? qNum : (remaining[0] || 0),
-          questions: nextQ,
-        },
-      };
-    });
-  };
-
-  const updateQ1 = (updater: (prev: Gioco1Question) => Gioco1Question) => {
-    setState((prev) => ({
-      ...prev,
-      gioco1: {
-        ...prev.gioco1,
-        questions: {
-          ...prev.gioco1.questions,
-          [currentQ1Num]: updater(prev.gioco1.questions[currentQ1Num] || createDefaultGioco1Question()),
-        },
-      },
-    }));
-  };
-
-  const handleMoveQ1 = (fromNum: number, direction: 'up' | 'down' | number) => {
-    const currentIndex = activeQ1Keys.indexOf(fromNum);
-    if (currentIndex === -1) return;
-
-    let targetIndex = currentIndex;
-    if (direction === 'up') {
-      targetIndex = currentIndex - 1;
-    } else if (direction === 'down') {
-      targetIndex = currentIndex + 1;
-    } else if (typeof direction === 'number') {
-      targetIndex = activeQ1Keys.indexOf(direction);
-    }
-
-    if (targetIndex < 0 || targetIndex >= activeQ1Keys.length || targetIndex === currentIndex) return;
-
-    const oldKeysOrdered = [...activeQ1Keys];
-    const [movedKey] = oldKeysOrdered.splice(currentIndex, 1);
-    oldKeysOrdered.splice(targetIndex, 0, movedKey);
-
-    const ordered = activeQ1Keys.map((k) => state.gioco1.questions[k] || createDefaultGioco1Question());
-    const [moved] = ordered.splice(currentIndex, 1);
-    ordered.splice(targetIndex, 0, moved);
-
-    const oldToNewMap: Record<number, number> = {};
-    const newQuestions: Record<number, Gioco1Question> = {};
-    ordered.forEach((q, idx) => {
-      const num = idx + 1;
-      newQuestions[num] = { ...q };
-      const originalKey = oldKeysOrdered[idx];
-      oldToNewMap[originalKey] = num;
-    });
-
-    const newSelected = targetIndex + 1;
-
-    // Sincronizza targetQuestion per le domande di Nadia collegate al Box 1
-    const updatedNadiaDomande = (state.nadia?.domande || []).map((nq) => {
-      if (nq.targetBox === 1 && oldToNewMap[nq.targetQuestion]) {
-        return {
-          ...nq,
-          targetQuestion: oldToNewMap[nq.targetQuestion],
-        };
-      }
-      return nq;
-    }).sort((a, b) => (a.targetBox * 1000 + a.targetQuestion) - (b.targetBox * 1000 + b.targetQuestion));
-
-    setState((prev) => {
-      const nadia = normalizeNadia(prev.nadia, getDefaultSetupState().nadia!);
-      return {
-        ...prev,
-        nadia: {
-          ...nadia,
-          domande: updatedNadiaDomande,
-        },
-        gioco1: {
-          ...prev.gioco1,
-          selectedQuestion: newSelected,
-          questions: newQuestions,
-        },
-      };
-    });
-    showToast(`Domanda #${fromNum} spostata alla posizione #${newSelected}`);
-  };
-
-  // Box 2 Question & Data getters/setters
-  const q2Keys = Object.keys(state.gioco2?.questions || {}).map(Number).sort((a, b) => a - b);
-  const activeQ2Keys = q2Keys.length > 0 ? q2Keys : [1, 2, 3, 4, 5, 6];
-  const currentQ2Num = state.gioco2.selectedQuestion;
-  const currentQ2 = state.gioco2.questions[currentQ2Num] || createDefaultGioco2Question();
-
-  const handleAddQ2 = () => {
-    const nextNum = Math.max(...activeQ2Keys, 0) + 1;
-    setState((prev) => ({
-      ...prev,
-      gioco2: {
-        ...prev.gioco2,
-        selectedQuestion: nextNum,
-        questions: {
-          ...prev.gioco2.questions,
-          [nextNum]: createDefaultGioco2Question(),
-        },
-      },
-    }));
-  };
-
-  const handleRemoveQ2 = (qNum: number) => {
-    if (activeQ2Keys.length <= 1) return;
-    if (!window.confirm(`Sei sicuro di voler rimuovere la Domanda #${qNum} del Gioco 2?`)) return;
-    setState((prev) => {
-      const nextQ = { ...prev.gioco2.questions };
-      delete nextQ[qNum];
-      const remaining = Object.keys(nextQ).map(Number).sort((a, b) => a - b);
-      return {
-        ...prev,
-        gioco2: {
-          ...prev.gioco2,
-          selectedQuestion: remaining.includes(qNum) ? qNum : (remaining[0] || 0),
-          questions: nextQ,
-        },
-      };
-    });
-  };
-
-  const updateQ2 = (updater: (prev: Gioco2Question) => Gioco2Question) => {
-    setState((prev) => ({
-      ...prev,
-      gioco2: {
-        ...prev.gioco2,
-        questions: {
-          ...prev.gioco2.questions,
-          [currentQ2Num]: updater(prev.gioco2.questions[currentQ2Num] || createDefaultGioco2Question()),
-        },
-      },
-    }));
-  };
-
-  const handleMoveQ2 = (fromNum: number, direction: 'up' | 'down' | number) => {
-    const currentIndex = activeQ2Keys.indexOf(fromNum);
-    if (currentIndex === -1) return;
-
-    let targetIndex = currentIndex;
-    if (direction === 'up') {
-      targetIndex = currentIndex - 1;
-    } else if (direction === 'down') {
-      targetIndex = currentIndex + 1;
-    } else if (typeof direction === 'number') {
-      targetIndex = activeQ2Keys.indexOf(direction);
-    }
-
-    if (targetIndex < 0 || targetIndex >= activeQ2Keys.length || targetIndex === currentIndex) return;
-
-    const oldKeysOrdered = [...activeQ2Keys];
-    const [movedKey] = oldKeysOrdered.splice(currentIndex, 1);
-    oldKeysOrdered.splice(targetIndex, 0, movedKey);
-
-    const ordered = activeQ2Keys.map((k) => state.gioco2.questions[k] || createDefaultGioco2Question());
-    const [moved] = ordered.splice(currentIndex, 1);
-    ordered.splice(targetIndex, 0, moved);
-
-    const oldToNewMap: Record<number, number> = {};
-    const newQuestions: Record<number, Gioco2Question> = {};
-    ordered.forEach((q, idx) => {
-      const num = idx + 1;
-      newQuestions[num] = { ...q };
-      const originalKey = oldKeysOrdered[idx];
-      oldToNewMap[originalKey] = num;
-    });
-
-    const newSelected = targetIndex + 1;
-
-    // Sincronizza targetQuestion per le domande di Nadia collegate al Box 2
-    const updatedNadiaDomande = (state.nadia?.domande || []).map((nq) => {
-      if (nq.targetBox === 2 && oldToNewMap[nq.targetQuestion]) {
-        return {
-          ...nq,
-          targetQuestion: oldToNewMap[nq.targetQuestion],
-        };
-      }
-      return nq;
-    }).sort((a, b) => (a.targetBox * 1000 + a.targetQuestion) - (b.targetBox * 1000 + b.targetQuestion));
-
-    setState((prev) => {
-      const nadia = normalizeNadia(prev.nadia, getDefaultSetupState().nadia!);
-      return {
-        ...prev,
-        nadia: {
-          ...nadia,
-          domande: updatedNadiaDomande,
-        },
-        gioco2: {
-          ...prev.gioco2,
-          selectedQuestion: newSelected,
-          questions: newQuestions,
-        },
-      };
-    });
-    showToast(`Domanda #${fromNum} spostata alla posizione #${newSelected}`);
-  };
-
-  const currentQ3Num = state.gioco3?.selectedQuestion !== undefined ? state.gioco3.selectedQuestion : 1;
-  const rawQ3 = state.gioco3?.questions?.[currentQ3Num] || createDefaultGioco3Question();
-  const currentQ3: Gioco3Question = {
-    ...createDefaultGioco3Question(),
-    ...rawQ3,
-    bussolotti: {
-      ...createDefaultGioco3Question().bussolotti!,
-      ...(rawQ3.bussolotti || {})
-    }
-  };
-
-  const updateQ3 = (updater: (prev: Gioco3Question) => Gioco3Question) => {
-    setState((prev) => {
-      const gioco3 = normalizeGioco3(prev.gioco3, getDefaultSetupState().gioco3);
-      return {
-        ...prev,
-        gioco3: {
-          ...gioco3,
-          questions: {
-            ...gioco3.questions,
-            [currentQ3Num]: updater(gioco3.questions[currentQ3Num] || createDefaultGioco3Question()),
-          },
-        },
-      };
-    });
-  };
-
-  const updateSquadraWord = (
-    squadraKey: 'squadra1' | 'squadra2' | 'squadra3',
-    wordIdx: number,
-    patch: Partial<Gioco3TeamWord>
-  ) => {
-    updateQ3((prev) => {
-      const words = [...prev[squadraKey]] as Gioco3Question[typeof squadraKey];
-      words[wordIdx] = { ...words[wordIdx], ...patch };
-      return { ...prev, [squadraKey]: words };
-    });
-  };
-
-  const updateSuggerimento = (idx: number, val: string) => {
-    updateQ3((prev) => {
-      const list = [...(prev.suggerimenti || Array(14).fill(''))];
-      while (list.length < 14) list.push('');
-      list[idx] = val;
-      return { ...prev, suggerimenti: list };
-    });
-  };
-
   const teamMeta: { key: 'squadra1' | 'squadra2' | 'squadra3'; label: string; accent: string }[] = [
     { key: 'squadra1', label: 'Squadra 1', accent: 'border-sky-500/40 text-sky-400' },
     { key: 'squadra2', label: 'Squadra 2', accent: 'border-rose-500/40 text-rose-400' },
@@ -2962,20 +3140,53 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
   return (
     <div className="h-screen w-full bg-[#121214] text-slate-100 font-sans flex flex-col overflow-y-auto selection:bg-[#d24726] selection:text-white">
       {/* Top Navigation Header */}
-      <header className="h-16 border-b border-white/10 bg-[#18181b]/80 backdrop-blur px-6 flex items-center justify-between sticky top-0 z-40">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-[#d24726] to-[#f97316] flex items-center justify-center font-bold text-white shadow-md shadow-[#d24726]/30">
+      <header className="h-16 border-b border-white/10 bg-[#18181b]/80 backdrop-blur px-6 flex items-center justify-between gap-4 sticky top-0 z-40">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-[#d24726] to-[#f97316] flex items-center justify-center font-bold text-white shadow-md shadow-[#d24726]/30 shrink-0">
             P0
           </div>
-          <div>
-            <h1 className="text-base font-bold text-white tracking-wide flex items-center gap-2">
-              IMPERIO — Pagina 0: Setup Quiz
+          <div className="min-w-0">
+            <h1 className="text-base font-bold text-white tracking-wide flex items-center gap-2 truncate">
+              IMPERIO — Setup Quiz
             </h1>
-            <p className="text-xs text-white/50">Carica e gestisci i contenuti dei giochi prima di avviare il quiz</p>
+            <p className="text-xs text-white/50 truncate">Gestisci domande, media ed edizioni archiviate</p>
           </div>
+
+          {(window as any).electron?.editions && (
+            <button
+              type="button"
+              onClick={() => handleOpenEditionsModal('list')}
+              title="Gestisci archivio edizioni, apri un preset o crea una nuova edizione azzerata"
+              className={`ml-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                isActiveEditionLocked
+                  ? 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/35 text-amber-200'
+                  : 'bg-white/5 hover:bg-white/10 border-white/15 text-zinc-100'
+              }`}
+            >
+              {isActiveEditionLocked ? (
+                <svg className="w-3.5 h-3.5 stroke-[1.75] text-amber-300 shrink-0" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              ) : (
+                <svg className="w-3.5 h-3.5 stroke-[1.75] text-[#e85a38] shrink-0" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                  <path d="M21 8v13H3V8" />
+                  <path d="M1 3h22v5H1z" />
+                  <path d="M10 12h4" />
+                </svg>
+              )}
+              <span className="max-w-[160px] truncate">{activeEdition?.name || 'Edizioni'}</span>
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-black/30 text-zinc-300">
+                {isActiveEditionLocked ? 'Preset' : `${editions.length || 1}`}
+              </span>
+              <svg className="w-3.5 h-3.5 stroke-[2] opacity-70" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+          )}
         </div>
 
-        <div className="relative flex items-center gap-3">
+        <div className="relative flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={handleToggleAllSections}
@@ -2984,7 +3195,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 ? 'Espandi tutte le schede del setup'
                 : 'Riduci tutte le schede del setup per scorrere più velocemente'
             }
-            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-white/5 hover:bg-white/15 text-slate-200 hover:text-white border border-white/15 transition-all cursor-pointer whitespace-nowrap"
+            className="px-3 py-2 text-xs font-semibold rounded-lg bg-white/5 hover:bg-white/15 text-slate-200 hover:text-white border border-white/15 transition-all cursor-pointer whitespace-nowrap"
           >
             {allSectionsCollapsed ? '▼ Espandi tutte' : '▲ Riduci tutte'}
           </button>
@@ -2993,10 +3204,18 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             <button
               type="button"
               onClick={async () => {
+                if (isActiveEditionLocked) {
+                  await saveSetupStateDb(state);
+                  try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+                  } catch {}
+                  onStartQuiz();
+                  return;
+                }
                 await persistSetupState(state, '✅ Configurazioni salvate!');
                 onStartQuiz();
               }}
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all"
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all cursor-pointer whitespace-nowrap"
             >
               ▶ Vai al Quiz / Relatore
             </button>
@@ -3005,7 +3224,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
           <button
             type="button"
             onClick={handleResetSession}
-            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-red-950/40 hover:bg-red-950/70 text-red-300 border border-red-800/40 hover:border-red-600/60 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="px-3 py-2 text-xs font-semibold rounded-lg bg-red-950/40 hover:bg-red-950/70 text-red-300 border border-red-800/40 hover:border-red-600/60 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             title="Azzera lo stato di avanzamento e i punteggi dei giochi per ricominciare da capo"
           >
             <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
@@ -3019,22 +3238,69 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
 
           <button
             type="button"
-            onClick={handleSave}
-            className="px-5 py-2 text-xs font-bold rounded-lg bg-gradient-to-r from-[#d24726] to-[#e85a38] hover:from-[#e85a38] hover:to-[#f97316] text-white shadow-lg shadow-[#d24726]/20 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-2"
+            onClick={isActiveEditionLocked ? () => handleOpenEditionsModal('list') : handleSave}
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+              isActiveEditionLocked
+                ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40'
+                : 'bg-gradient-to-r from-[#d24726] to-[#e85a38] hover:from-[#e85a38] hover:to-[#f97316] text-white shadow-lg shadow-[#d24726]/20 hover:scale-[1.02] active:scale-[0.98]'
+            }`}
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
-            </svg>
-            Salva Impostazioni
+            {isActiveEditionLocked ? (
+              <>
+                <svg className="w-4 h-4 stroke-[1.75]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                Preset Protetto
+              </>
+            ) : (
+              <>
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+                </svg>
+                Salva Impostazioni
+              </>
+            )}
           </button>
 
           {toastMessage && (
-            <div className="absolute top-[calc(100%+8px)] right-0 z-50 bg-[#d24726]/90 backdrop-blur-md text-white px-4 py-2 rounded-lg shadow-lg text-xs font-medium flex items-center gap-2 border border-white/10 whitespace-nowrap animate-pulse">
+            <div className="absolute top-[calc(100%+8px)] right-0 z-50 bg-[#d24726]/95 backdrop-blur-md text-white px-4 py-2 rounded-lg shadow-lg text-xs font-medium flex items-center gap-2 border border-white/10 whitespace-nowrap">
               {toastMessage}
             </div>
           )}
         </div>
       </header>
+
+      {/* Banner Modalità Preset (Sola Lettura) */}
+      {isActiveEditionLocked && activeEdition && (
+        <div className="bg-amber-950/35 border-b border-amber-500/30 px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-amber-100">
+            <svg className="w-4 h-4 stroke-[1.75] text-amber-400 shrink-0" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <span>
+              <strong>{activeEdition.name}</strong> è archiviata come <strong>Preset in sola lettura</strong> (protetta da modifiche accidentali). Puoi consultarla, stampare i PDF o avviare il quiz.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleUpdateEditionMeta(activeEdition.id, { locked: false })}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 transition-colors cursor-pointer"
+            >
+              Sblocca per modificare
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenEditionsModal('create')}
+              className="px-3 py-1.5 text-xs font-bold rounded-lg bg-[#d24726] hover:bg-[#e85a38] text-white transition-colors cursor-pointer"
+            >
+              ＋ Nuova Edizione Azzerata
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content Body */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
@@ -3482,37 +3748,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   }}
                   className="w-full bg-[#120f1e] border border-amber-500/40 rounded-lg px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:border-amber-400"
                 >
-                  <optgroup label={`BOX 1 — ${state.gioco1?.titolo || 'Il mio nome è nessuno'} (${activeQ1Keys.length} Domande)`}>
-                    {activeQ1Keys.map((n) => (
-                      <option key={`1_${n}`} value={`1_${n}`}>
-                        BOX 1 — Domanda #{n}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label={`BOX 2 — ${state.gioco2?.titolo || 'Classifiche'} (${activeQ2Keys.length} Domande)`}>
-                    {activeQ2Keys.map((n) => (
-                      <option key={`2_${n}`} value={`2_${n}`}>
-                        BOX 2 — Domanda #{n}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label={`BOX 3 — ${state.gioco3?.titolo || 'Password Squadre & Prescelti'} (3 Manches)`}>
-                    {[1, 2, 3].map((n) => (
-                      <option key={`3_${n}`} value={`3_${n}`}>
-                        BOX 3 — Manche #{n}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label={`BOX 4 — ${state.gioco4?.titolo || 'Frase Tempo'} (10 Frasi)`}>
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-                      <option key={`4_${n}`} value={`4_${n}`}>
-                        BOX 4 — Frase #{n}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label={`BOX 5 — ${state.gioco5?.titolo || 'Finale Squadre'}`}>
-                    <option value="5_1">BOX 5 — Finale a Squadre</option>
-                  </optgroup>
+                  {renderDynamicSlotOptgroups('nadia')}
                 </select>
               </div>
 
@@ -3770,37 +4006,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               }}
               className="w-full bg-[#0c111d] border border-cyan-500/40 rounded-lg px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:border-cyan-400"
             >
-              <optgroup label={`BOX 1 — ${state.gioco1?.titolo || 'Il mio nome è nessuno'} (${activeQ1Keys.length} Domande)`}>
-                {activeQ1Keys.map((n) => (
-                  <option key={`max_1_${n}`} value={`1_${n}`}>
-                    BOX 1 — Domanda #{n}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label={`BOX 2 — ${state.gioco2?.titolo || 'Classifiche'} (${activeQ2Keys.length} Domande)`}>
-                {activeQ2Keys.map((n) => (
-                  <option key={`max_2_${n}`} value={`2_${n}`}>
-                    BOX 2 — Domanda 2.{n}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label={`BOX 3 — ${state.gioco3?.titolo || 'Password Squadre & Prescelti'} (3 Manches)`}>
-                {[1, 2, 3].map((n) => (
-                  <option key={`max_3_${n}`} value={`3_${n}`}>
-                    BOX 3 — Manche #{n}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label={`BOX 4 — ${state.gioco4?.titolo || 'Frase Tempo'} (${Math.max(10, state.gioco4?.frasi?.length || 10)} Frasi)`}>
-                {Array.from({ length: Math.max(10, state.gioco4?.frasi?.length || 10) }, (_, idx) => idx + 1).map((n) => (
-                  <option key={`max_4_${n}`} value={`4_${n}`}>
-                    BOX 4 — Frase #{n}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label={`BOX 5 — ${state.gioco5?.titolo || 'Finale Squadre'}`}>
-                <option value="5_1">BOX 5 — Finale a Squadre</option>
-              </optgroup>
+              {renderDynamicSlotOptgroups('max')}
             </select>
           </div>
 
@@ -5201,41 +5407,616 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
           )}
       </div>
 
-        {/* 5 Boxes Container Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          
-          {/* ==================== BOX 1: GIOCO 1 ==================== */}
-          <div
-            className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-xl transition-all ${
-              collapsedSections.box1 ? 'px-6 py-4' : 'p-6 space-y-5'
-            }`}
-          >
-            {/* Box 1 Header */}
-            <div
-              onClick={() => toggleSectionCollapsed('box1')}
-              className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
-                collapsedSections.box1 ? '' : 'border-b border-white/10 pb-4'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-[#d24726]/20 border border-[#d24726]/40 text-[#d24726] font-extrabold flex items-center justify-center text-sm shrink-0">
-                  1
+        {/* ==================== STRUTTURA MODULARE GIOCHI DELLA SERATA ==================== */}
+        <div className="bg-[#18181d] rounded-2xl border border-white/10 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <span>Struttura Giochi del Torneo</span>
+                <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-white/5 border border-white/10 text-zinc-300">
+                  {gameSlots.length} {gameSlots.length === 1 ? 'gioco' : 'giochi'}
                 </span>
-                <div>
-                  <h3 className="text-lg font-bold text-white">GIOCO 1 — {state.gioco1?.titolo || 'Il mio nome è nessuno'}</h3>
-                  <p className="text-[11px] text-slate-400">Modulo 10 domande</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded bg-[#d24726]/10 text-[#d24726] border border-[#d24726]/20">
-                  10 Domande
-                </span>
-                {renderSectionToggleButton('box1', 'GIOCO 1')}
-              </div>
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Cambia il gioco in qualsiasi scheda, sposta l&apos;ordine con ↑/↓ oppure aggiungi nuovi giochi personalizzati. Mappa, Fasi, Scaletta e PDF si aggiornano in automatico.
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setGamePickerState({ open: true, mode: 'add' })}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-[#d24726] hover:bg-[#e85a38] text-white transition-colors cursor-pointer shrink-0"
+            >
+              <svg className="w-4 h-4 stroke-[2]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              Aggiungi / Crea Gioco
+            </button>
+          </div>
 
-            {!collapsedSections.box1 && (
-              <>
+          {gameSlots.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {gameSlots.map((slot, idx) => {
+                const meta = getModuleMeta(slot.moduleType);
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    onClick={() => {
+                      setCollapsedSlots((prev) => ({ ...prev, [slot.id]: false }));
+                      setTimeout(() => {
+                        document.getElementById(`setup-slot-${slot.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 40);
+                    }}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    <span className="font-mono font-bold text-[#e85a38]">BOX {idx + 1}</span>
+                    <span>{meta.emoji}</span>
+                    <span className="font-semibold truncate max-w-[160px]">{slot.titolo || meta.name}</span>
+                    <span className="text-[10px] font-mono text-zinc-400">F{slot.phase}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Schede Gioco Dinamiche */}
+        {(() => {
+          const rootState = state;
+          const setRootState = setState;
+          const rootPersistSetupState = persistSetupState;
+
+          if (gameSlots.length === 0) {
+            return (
+              <div className="bg-[#1c1c21] rounded-2xl border border-dashed border-white/20 p-10 text-center space-y-3">
+                <p className="text-base font-bold text-zinc-100">Nessuna scheda gioco ancora inserita</p>
+                <p className="text-xs text-zinc-400 max-w-md mx-auto">
+                  Stai partendo da un&apos;edizione completamente vuota. Scegli i giochi classici, il Cruciverba oppure crea un nuovo gioco personalizzato per comporre la serata.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setGamePickerState({ open: true, mode: 'add' })}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-lg bg-[#d24726] hover:bg-[#e85a38] text-white transition-colors cursor-pointer"
+                >
+                  ＋ Aggiungi il primo gioco
+                </button>
+              </div>
+            );
+          }
+
+          return (
+            <div className="space-y-6">
+              {gameSlots.map((slot, slotIdx) => {
+                const boxNum = slotIdx + 1;
+                const moduleMeta = getModuleMeta(slot.moduleType);
+                const isSlotCollapsed = Boolean(collapsedSlots[slot.id]);
+                const filledCount = countSlotFilledQuestions(slot);
+
+                const fieldKey: 'gioco1' | 'gioco2' | 'gioco3' | 'gioco4' | 'gioco5' =
+                  slot.moduleType === 'nessuno'
+                    ? 'gioco1'
+                    : slot.moduleType === 'classifiche'
+                      ? 'gioco2'
+                      : slot.moduleType === 'password'
+                        ? 'gioco3'
+                        : slot.moduleType === 'frase_tempo'
+                          ? 'gioco4'
+                          : 'gioco5';
+
+                const isClassicModule =
+                  slot.moduleType === 'nessuno' ||
+                  slot.moduleType === 'classifiche' ||
+                  slot.moduleType === 'password' ||
+                  slot.moduleType === 'frase_tempo' ||
+                  slot.moduleType === 'finale_squadre';
+
+                // Vista isolata sullo slot corrente per riutilizzare al 100% i 5 editor classici
+                // anche in posizioni diverse o con più istanze dello stesso gioco
+                const state: QuizSetupState = isClassicModule
+                  ? { ...rootState, [fieldKey]: slot.data || rootState[fieldKey] }
+                  : rootState;
+
+                const setState = (updater: React.SetStateAction<QuizSetupState>) => {
+                  setRootState((prev) => {
+                    const prevSlots = resolveGameSlots(prev);
+                    const cur = prevSlots.find((s) => s.id === slot.id);
+                    if (!cur) return prev;
+                    const scopedPrev: QuizSetupState = { ...prev, [fieldKey]: cur.data || prev[fieldKey] };
+                    const scopedNext = typeof updater === 'function' ? updater(scopedPrev) : updater;
+                    const nextSlotData = scopedNext[fieldKey];
+                    const nextSlots = prevSlots.map((s) =>
+                      s.id === slot.id
+                        ? {
+                            ...s,
+                            titolo: nextSlotData?.titolo !== undefined ? nextSlotData.titolo : s.titolo,
+                            sottotitolo: nextSlotData?.sottotitolo !== undefined ? nextSlotData.sottotitolo : s.sottotitolo,
+                            data: nextSlotData,
+                          }
+                        : s
+                    );
+                    return applyGameSlotsToState(scopedNext, nextSlots);
+                  });
+                };
+
+                const persistSetupState = async (nextScoped: QuizSetupState, toastMsg: string) => {
+                  const prevSlots = resolveGameSlots(rootState);
+                  const nextSlotData = nextScoped[fieldKey];
+                  const nextSlots = prevSlots.map((s) =>
+                    s.id === slot.id
+                      ? {
+                          ...s,
+                          titolo: nextSlotData?.titolo !== undefined ? nextSlotData.titolo : s.titolo,
+                          sottotitolo: nextSlotData?.sottotitolo !== undefined ? nextSlotData.sottotitolo : s.sottotitolo,
+                          data: nextSlotData,
+                        }
+                      : s
+                  );
+                  await rootPersistSetupState(applyGameSlotsToState(nextScoped, nextSlots), toastMsg);
+                };
+
+                // Helper isolati per Gioco 1 (Nessuno)
+                const q1Keys = Object.keys(state.gioco1?.questions || {}).map(Number).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
+                const activeQ1Keys = q1Keys.length > 0 ? q1Keys : [1];
+                const currentQ1Num = state.gioco1?.selectedQuestion !== undefined ? state.gioco1.selectedQuestion : activeQ1Keys[0];
+                const currentQ1 = state.gioco1?.questions?.[currentQ1Num] || createDefaultGioco1Question();
+                const handleAddQ1 = () => {
+                  const nextNum = Math.max(...activeQ1Keys, 0) + 1;
+                  setState((prev) => ({
+                    ...prev,
+                    gioco1: {
+                      ...prev.gioco1,
+                      selectedQuestion: nextNum,
+                      questions: { ...prev.gioco1.questions, [nextNum]: createDefaultGioco1Question() },
+                    },
+                  }));
+                };
+                const handleRemoveQ1 = (qNum: number) => {
+                  if (activeQ1Keys.length <= 1) return;
+                  if (!window.confirm(`Sei sicuro di voler rimuovere la Domanda #${qNum} del BOX ${boxNum}?`)) return;
+                  setState((prev) => {
+                    const nextQ = { ...prev.gioco1.questions };
+                    delete nextQ[qNum];
+                    const remaining = Object.keys(nextQ).map(Number).sort((a, b) => a - b);
+                    return {
+                      ...prev,
+                      gioco1: {
+                        ...prev.gioco1,
+                        selectedQuestion: remaining.includes(qNum) ? qNum : (remaining[0] || 0),
+                        questions: nextQ,
+                      },
+                    };
+                  });
+                };
+                const updateQ1 = (updater: (prev: Gioco1Question) => Gioco1Question) => {
+                  setState((prev) => ({
+                    ...prev,
+                    gioco1: {
+                      ...prev.gioco1,
+                      questions: {
+                        ...prev.gioco1.questions,
+                        [currentQ1Num]: updater(prev.gioco1.questions[currentQ1Num] || createDefaultGioco1Question()),
+                      },
+                    },
+                  }));
+                };
+                const handleMoveQ1 = (fromNum: number, direction: 'up' | 'down' | number) => {
+                  const currentIndex = activeQ1Keys.indexOf(fromNum);
+                  if (currentIndex === -1) return;
+                  let targetIndex = currentIndex;
+                  if (direction === 'up') targetIndex = currentIndex - 1;
+                  else if (direction === 'down') targetIndex = currentIndex + 1;
+                  else if (typeof direction === 'number') targetIndex = activeQ1Keys.indexOf(direction);
+                  if (targetIndex < 0 || targetIndex >= activeQ1Keys.length || targetIndex === currentIndex) return;
+                  const oldKeysOrdered = [...activeQ1Keys];
+                  const [movedKey] = oldKeysOrdered.splice(currentIndex, 1);
+                  oldKeysOrdered.splice(targetIndex, 0, movedKey);
+                  const ordered = activeQ1Keys.map((k) => state.gioco1.questions[k] || createDefaultGioco1Question());
+                  const [moved] = ordered.splice(currentIndex, 1);
+                  ordered.splice(targetIndex, 0, moved);
+                  const oldToNewMap: Record<number, number> = {};
+                  const newQuestions: Record<number, Gioco1Question> = {};
+                  ordered.forEach((q, idx) => {
+                    const num = idx + 1;
+                    newQuestions[num] = { ...q };
+                    oldToNewMap[oldKeysOrdered[idx]] = num;
+                  });
+                  const newSelected = targetIndex + 1;
+                  const updatedNadiaDomande = (state.nadia?.domande || []).map((nq) =>
+                    nq.targetBox === boxNum && oldToNewMap[nq.targetQuestion]
+                      ? { ...nq, targetQuestion: oldToNewMap[nq.targetQuestion] }
+                      : nq
+                  ).sort((a, b) => (a.targetBox * 1000 + a.targetQuestion) - (b.targetBox * 1000 + b.targetQuestion));
+                  setState((prev) => ({
+                    ...prev,
+                    nadia: { ...normalizeNadia(prev.nadia, getDefaultSetupState().nadia!), domande: updatedNadiaDomande },
+                    gioco1: { ...prev.gioco1, selectedQuestion: newSelected, questions: newQuestions },
+                  }));
+                  showToast(`Domanda #${fromNum} spostata alla posizione #${newSelected}`);
+                };
+
+                // Helper isolati per Gioco 2 (Classifiche)
+                const q2Keys = Object.keys(state.gioco2?.questions || {}).map(Number).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
+                const activeQ2Keys = q2Keys.length > 0 ? q2Keys : [1];
+                const currentQ2Num = state.gioco2?.selectedQuestion !== undefined ? state.gioco2.selectedQuestion : activeQ2Keys[0];
+                const currentQ2 = state.gioco2?.questions?.[currentQ2Num] || createDefaultGioco2Question();
+                const handleAddQ2 = () => {
+                  const nextNum = Math.max(...activeQ2Keys, 0) + 1;
+                  setState((prev) => ({
+                    ...prev,
+                    gioco2: {
+                      ...prev.gioco2,
+                      selectedQuestion: nextNum,
+                      questions: { ...prev.gioco2.questions, [nextNum]: createDefaultGioco2Question() },
+                    },
+                  }));
+                };
+                const handleRemoveQ2 = (qNum: number) => {
+                  if (activeQ2Keys.length <= 1) return;
+                  if (!window.confirm(`Sei sicuro di voler rimuovere la Domanda #${qNum} del BOX ${boxNum}?`)) return;
+                  setState((prev) => {
+                    const nextQ = { ...prev.gioco2.questions };
+                    delete nextQ[qNum];
+                    const remaining = Object.keys(nextQ).map(Number).sort((a, b) => a - b);
+                    return {
+                      ...prev,
+                      gioco2: {
+                        ...prev.gioco2,
+                        selectedQuestion: remaining.includes(qNum) ? qNum : (remaining[0] || 0),
+                        questions: nextQ,
+                      },
+                    };
+                  });
+                };
+                const updateQ2 = (updater: (prev: Gioco2Question) => Gioco2Question) => {
+                  setState((prev) => ({
+                    ...prev,
+                    gioco2: {
+                      ...prev.gioco2,
+                      questions: {
+                        ...prev.gioco2.questions,
+                        [currentQ2Num]: updater(prev.gioco2.questions[currentQ2Num] || createDefaultGioco2Question()),
+                      },
+                    },
+                  }));
+                };
+                const handleMoveQ2 = (fromNum: number, direction: 'up' | 'down' | number) => {
+                  const currentIndex = activeQ2Keys.indexOf(fromNum);
+                  if (currentIndex === -1) return;
+                  let targetIndex = currentIndex;
+                  if (direction === 'up') targetIndex = currentIndex - 1;
+                  else if (direction === 'down') targetIndex = currentIndex + 1;
+                  else if (typeof direction === 'number') targetIndex = activeQ2Keys.indexOf(direction);
+                  if (targetIndex < 0 || targetIndex >= activeQ2Keys.length || targetIndex === currentIndex) return;
+                  const oldKeysOrdered = [...activeQ2Keys];
+                  const [movedKey] = oldKeysOrdered.splice(currentIndex, 1);
+                  oldKeysOrdered.splice(targetIndex, 0, movedKey);
+                  const ordered = activeQ2Keys.map((k) => state.gioco2.questions[k] || createDefaultGioco2Question());
+                  const [moved] = ordered.splice(currentIndex, 1);
+                  ordered.splice(targetIndex, 0, moved);
+                  const oldToNewMap: Record<number, number> = {};
+                  const newQuestions: Record<number, Gioco2Question> = {};
+                  ordered.forEach((q, idx) => {
+                    const num = idx + 1;
+                    newQuestions[num] = { ...q };
+                    oldToNewMap[oldKeysOrdered[idx]] = num;
+                  });
+                  const newSelected = targetIndex + 1;
+                  const updatedNadiaDomande = (state.nadia?.domande || []).map((nq) =>
+                    nq.targetBox === boxNum && oldToNewMap[nq.targetQuestion]
+                      ? { ...nq, targetQuestion: oldToNewMap[nq.targetQuestion] }
+                      : nq
+                  ).sort((a, b) => (a.targetBox * 1000 + a.targetQuestion) - (b.targetBox * 1000 + b.targetQuestion));
+                  setState((prev) => ({
+                    ...prev,
+                    nadia: { ...normalizeNadia(prev.nadia, getDefaultSetupState().nadia!), domande: updatedNadiaDomande },
+                    gioco2: { ...prev.gioco2, selectedQuestion: newSelected, questions: newQuestions },
+                  }));
+                  showToast(`Domanda #${fromNum} spostata alla posizione #${newSelected}`);
+                };
+
+                // Helper isolati per Gioco 3 (Password)
+                const currentQ3Num = state.gioco3?.selectedQuestion !== undefined ? state.gioco3.selectedQuestion : 1;
+                const rawQ3 = state.gioco3?.questions?.[currentQ3Num] || createDefaultGioco3Question();
+                const currentQ3: Gioco3Question = {
+                  ...createDefaultGioco3Question(),
+                  ...rawQ3,
+                  bussolotti: { ...createDefaultGioco3Question().bussolotti!, ...(rawQ3.bussolotti || {}) },
+                };
+                const updateQ3 = (updater: (prev: Gioco3Question) => Gioco3Question) => {
+                  setState((prev) => {
+                    const gioco3 = normalizeGioco3(prev.gioco3, getDefaultSetupState().gioco3);
+                    return {
+                      ...prev,
+                      gioco3: {
+                        ...gioco3,
+                        questions: {
+                          ...gioco3.questions,
+                          [currentQ3Num]: updater(gioco3.questions[currentQ3Num] || createDefaultGioco3Question()),
+                        },
+                      },
+                    };
+                  });
+                };
+                const updateSquadraWord = (
+                  squadraKey: 'squadra1' | 'squadra2' | 'squadra3',
+                  wordIdx: number,
+                  patch: Partial<Gioco3TeamWord>
+                ) => {
+                  updateQ3((prev) => {
+                    const words = [...prev[squadraKey]] as Gioco3Question[typeof squadraKey];
+                    words[wordIdx] = { ...words[wordIdx], ...patch };
+                    return { ...prev, [squadraKey]: words };
+                  });
+                };
+                const updateSuggerimento = (idx: number, val: string) => {
+                  updateQ3((prev) => {
+                    const list = [...(prev.suggerimenti || [])];
+                    while (list.length < 14) list.push('');
+                    list[idx] = val;
+                    return { ...prev, suggerimenti: list };
+                  });
+                };
+
+                // Helper isolati per Gioco 4 (Frase Tempo)
+                const handleGioco4FraseChange = (idx: number, val: string) => {
+                  setState((prev) => {
+                    const newFrasi = [...(prev.gioco4?.frasi || [])];
+                    const current = normalizeFraseTempoItem(newFrasi[idx] || '');
+                    newFrasi[idx] = { ...current, testo: val, lettereVisibili: [] };
+                    return { ...prev, gioco4: { ...prev.gioco4, frasi: newFrasi } };
+                  });
+                };
+                const handleAddGioco4Frase = () => {
+                  setState((prev) => ({
+                    ...prev,
+                    gioco4: { ...prev.gioco4, frasi: [...(prev.gioco4?.frasi || []), createDefaultFraseTempoItem()] },
+                  }));
+                };
+                const handleGioco4BackgroundChange = (idx: number, sfondo: string) => {
+                  setState((prev) => {
+                    const frasi = [...(prev.gioco4?.frasi || [])];
+                    frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), sfondo };
+                    return { ...prev, gioco4: { ...prev.gioco4, frasi } };
+                  });
+                };
+                const handleGioco4ConfermaAudioChange = (idx: number, confermaAudio: string) => {
+                  setState((prev) => {
+                    const frasi = [...(prev.gioco4?.frasi || [])];
+                    frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), confermaAudio };
+                    return { ...prev, gioco4: { ...prev.gioco4, frasi } };
+                  });
+                };
+                const handleGioco4IndizioChange = (idx: number, indizio: string) => {
+                  setState((prev) => {
+                    const frasi = [...(prev.gioco4?.frasi || [])];
+                    frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), indizio };
+                    return { ...prev, gioco4: { ...prev.gioco4, frasi } };
+                  });
+                };
+                const handleGioco4BonusChange = (idx: number, bonus: string) => {
+                  setState((prev) => {
+                    const frasi = [...(prev.gioco4?.frasi || [])];
+                    frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), bonus };
+                    return { ...prev, gioco4: { ...prev.gioco4, frasi } };
+                  });
+                };
+                const handleGioco4PuntiChange = (idx: number, punti: number) => {
+                  setState((prev) => {
+                    const frasi = [...(prev.gioco4?.frasi || [])];
+                    frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), punti };
+                    return { ...prev, gioco4: { ...prev.gioco4, frasi } };
+                  });
+                };
+                const handleGioco4NoteChange = (idx: number, notePresentatore: string) => {
+                  setState((prev) => {
+                    const frasi = [...(prev.gioco4?.frasi || [])];
+                    frasi[idx] = { ...normalizeFraseTempoItem(frasi[idx] || ''), notePresentatore };
+                    return { ...prev, gioco4: { ...prev.gioco4, frasi } };
+                  });
+                };
+                const toggleGioco4VisibleLetter = (idx: number, tokenIndex: number) => {
+                  setState((prev) => {
+                    const frasi = [...(prev.gioco4?.frasi || [])];
+                    const item = normalizeFraseTempoItem(frasi[idx] || '');
+                    const visible = new Set(item.lettereVisibili || []);
+                    if (visible.has(tokenIndex)) visible.delete(tokenIndex);
+                    else visible.add(tokenIndex);
+                    frasi[idx] = { ...item, lettereVisibili: [...visible].sort((a, b) => a - b) };
+                    return { ...prev, gioco4: { ...prev.gioco4, frasi } };
+                  });
+                };
+                const handleRemoveGioco4Frase = (idx: number) => {
+                  setState((prev) => ({
+                    ...prev,
+                    gioco4: { ...prev.gioco4, frasi: (prev.gioco4?.frasi || []).filter((_, i) => i !== idx) },
+                  }));
+                };
+                const handleMoveGioco4Frase = (fromIdx: number, direction: 'up' | 'down' | number) => {
+                  let targetIdx = fromIdx;
+                  if (direction === 'up') targetIdx = fromIdx - 1;
+                  else if (direction === 'down') targetIdx = fromIdx + 1;
+                  else if (typeof direction === 'number') targetIdx = direction;
+                  const currentFrasi = state.gioco4?.frasi || [];
+                  if (fromIdx < 0 || fromIdx >= currentFrasi.length || targetIdx < 0 || targetIdx >= currentFrasi.length || targetIdx === fromIdx) return;
+                  const oldIndices = currentFrasi.map((_, i) => i);
+                  const [movedOldIdx] = oldIndices.splice(fromIdx, 1);
+                  oldIndices.splice(targetIdx, 0, movedOldIdx);
+                  const oldToNewMap: Record<number, number> = {};
+                  oldIndices.forEach((origIdx, newIdx) => {
+                    oldToNewMap[origIdx + 1] = newIdx + 1;
+                  });
+                  const frasi = [...currentFrasi];
+                  const [moved] = frasi.splice(fromIdx, 1);
+                  frasi.splice(targetIdx, 0, moved);
+                  const updatedNadiaDomande = (state.nadia?.domande || []).map((nq) =>
+                    nq.targetBox === boxNum && oldToNewMap[nq.targetQuestion]
+                      ? { ...nq, targetQuestion: oldToNewMap[nq.targetQuestion] }
+                      : nq
+                  ).sort((a, b) => (a.targetBox * 1000 + a.targetQuestion) - (b.targetBox * 1000 + b.targetQuestion));
+                  setState((prev) => ({
+                    ...prev,
+                    nadia: { ...normalizeNadia(prev.nadia, getDefaultSetupState().nadia!), domande: updatedNadiaDomande },
+                    gioco4: { ...prev.gioco4, frasi },
+                  }));
+                  showToast(`Frase #${fromIdx + 1} spostata alla posizione #${targetIdx + 1}`);
+                };
+
+                // Helper isolati per Gioco 5 (Finale + Titoli di Coda)
+                const titoliDiCodaData = state.gioco5?.titoliDiCoda || createDefaultTitoliDiCodaSetup();
+                const updateTitoliDiCoda = (updater: (prev: TitoliDiCodaSetup) => TitoliDiCodaSetup) => {
+                  setState((prev) => ({
+                    ...prev,
+                    gioco5: {
+                      ...prev.gioco5,
+                      titoliDiCoda: updater(prev.gioco5?.titoliDiCoda || createDefaultTitoliDiCodaSetup()),
+                    },
+                  }));
+                };
+
+                return (
+                  <div
+                    key={slot.id}
+                    id={`setup-slot-${slot.id}`}
+                    className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-xl transition-all ${
+                      isSlotCollapsed ? 'px-6 py-4' : 'p-6 space-y-5'
+                    }`}
+                  >
+                    {/* Header Unificato Modulare */}
+                    <div
+                      onClick={() => toggleSlotCollapsed(slot.id)}
+                      className={`flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none ${
+                        isSlotCollapsed ? '' : 'border-b border-white/10 pb-4'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="w-9 h-9 rounded-lg font-extrabold flex items-center justify-center text-sm shrink-0 border"
+                          style={{
+                            backgroundColor: `${moduleMeta.accentColor}22`,
+                            borderColor: `${moduleMeta.accentColor}66`,
+                            color: moduleMeta.accentColor,
+                          }}
+                        >
+                          {boxNum}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-base font-bold text-white truncate">
+                              BOX {boxNum} — {slot.titolo || moduleMeta.name}
+                            </h3>
+                            <span className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded border ${moduleMeta.badgeClass}`}>
+                              {moduleMeta.emoji} {moduleMeta.shortName}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 truncate">
+                            {slot.sottotitolo || moduleMeta.subtitle} · {filledCount} compilati
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Controlli Modulari Slot: Cartoncini (se Password), Fase, Sposta, Cambia Gioco, Rimuovi, Riduci */}
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        {slot.moduleType === 'password' && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPasswordCardsPreview(state.gioco3)}
+                            title="Apri l'anteprima dei cartoncini di questo Password"
+                            className="px-2.5 py-1 text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 rounded-lg transition-colors cursor-pointer"
+                          >
+                            🃏 Cartoncini
+                          </button>
+                        )}
+
+                        <select
+                          value={slot.phase}
+                          onChange={(e) => updateSlotPhase(slot.id, Number(e.target.value) as 1 | 2 | 3)}
+                          title="Fase del torneo a cui appartiene questo gioco"
+                          className="px-2 py-1 text-xs font-semibold rounded-lg bg-white/5 hover:bg-white/10 text-zinc-200 border border-white/10 focus:outline-none cursor-pointer"
+                        >
+                          <option value={1} className="bg-[#18181b]">Fase 1</option>
+                          <option value={2} className="bg-[#18181b]">Fase 2</option>
+                          <option value={3} className="bg-[#18181b]">Fase 3</option>
+                        </select>
+
+                        <button
+                          type="button"
+                          disabled={slotIdx === 0}
+                          onClick={() => handleMoveSlot(slotIdx, slotIdx - 1)}
+                          title="Sposta questo gioco prima (su)"
+                          className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 disabled:opacity-30 text-zinc-200 border border-white/10 text-xs font-bold inline-flex items-center justify-center cursor-pointer disabled:cursor-default"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={slotIdx === gameSlots.length - 1}
+                          onClick={() => handleMoveSlot(slotIdx, slotIdx + 1)}
+                          title="Sposta questo gioco dopo (giù)"
+                          className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 disabled:opacity-30 text-zinc-200 border border-white/10 text-xs font-bold inline-flex items-center justify-center cursor-pointer disabled:cursor-default"
+                        >
+                          ↓
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGamePickerState({
+                              open: true,
+                              mode: 'change',
+                              targetSlotId: slot.id,
+                              targetBoxNum: boxNum,
+                            })
+                          }
+                          title="Scegli un gioco diverso per questo Box"
+                          className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white/5 hover:bg-white/15 text-zinc-100 border border-white/15 transition-colors cursor-pointer"
+                        >
+                          Cambia gioco ▾
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSlot(slot, boxNum)}
+                          title="Rimuovi questo Box dal torneo"
+                          className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-red-950/35 hover:bg-red-950/70 text-red-300 border border-red-800/40 transition-colors cursor-pointer"
+                        >
+                          Rimuovi
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleSlotCollapsed(slot.id)}
+                          className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                            isSlotCollapsed
+                              ? 'bg-white/10 hover:bg-white/15 text-white border-white/20'
+                              : 'bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border-white/10'
+                          }`}
+                        >
+                          {isSlotCollapsed ? '▼ Espandi' : '▲ Riduci'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {!isSlotCollapsed && (
+                      <>
+                        {slot.moduleType === 'cruciverba' && (
+                          <CruciverbaSlotEditor
+                            data={slot.data}
+                            onChange={(nextData) => updateSlotData(slot.id, nextData)}
+                            onFileUpload={handleFileUpload}
+                          />
+                        )}
+
+                        {slot.moduleType === 'custom_quiz' && (
+                          <CustomQuizSlotEditor
+                            data={slot.data}
+                            onChange={(nextData) => updateSlotData(slot.id, nextData)}
+                            onFileUpload={handleFileUpload}
+                          />
+                        )}
+
+                        {slot.moduleType === 'nessuno' && (
+                          <>
             {/* Configurazione Nome e Sottotitolo Gioco 1 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/5 p-3.5 rounded-xl border border-[#d24726]/30">
               <div>
@@ -6110,24 +6891,10 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                             questions: nextQuestions,
                           },
                         };
-                        setState(updatedState);
-                        await saveSetupStateDb(updatedState);
-                        try {
-                          localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedState));
-                        } catch (e) {
-                          console.warn(e);
-                        }
-                        if ((window as any).electron?.writeSetupFile) {
-                          try {
-                            await (window as any).electron.writeSetupFile(updatedState);
-                          } catch (e) {}
-                        }
-                        if ((window as any).electron?.broadcastState) {
-                          (window as any).electron.broadcastState({
-                            setupStateUpdate: updatedState,
-                          });
-                        }
-                        showToast(`✅ Griglia per Domanda ${currentQ1Num} confermata e salvata (seed: ${finalSeed})!`);
+                        await persistSetupState(
+                          updatedState,
+                          `✅ Griglia per Domanda ${currentQ1Num} confermata e salvata (seed: ${finalSeed})!`
+                        );
                       }}
                     />
                   )}
@@ -6299,42 +7066,11 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             </div>
               </>
             )}
-              </>
-            )}
-          </div>
+                          </>
+                        )}
 
-          {/* ==================== BOX 2: GIOCO 2 ==================== */}
-          <div
-            className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-xl transition-all ${
-              collapsedSections.box2 ? 'px-6 py-4' : 'p-6 space-y-5'
-            }`}
-          >
-            {/* Box 2 Header */}
-            <div
-              onClick={() => toggleSectionCollapsed('box2')}
-              className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
-                collapsedSections.box2 ? '' : 'border-b border-white/10 pb-4'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-500/40 text-indigo-400 font-extrabold flex items-center justify-center text-sm shrink-0">
-                  2
-                </span>
-                <div>
-                  <h3 className="text-lg font-bold text-white">GIOCO 2 — {state.gioco2?.titolo || 'Classifiche'}</h3>
-                  <p className="text-[11px] text-slate-400">Modulo 6 domande</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                  6 Domande
-                </span>
-                {renderSectionToggleButton('box2', 'GIOCO 2')}
-              </div>
-            </div>
-
-            {!collapsedSections.box2 && (
-              <>
+                        {slot.moduleType === 'classifiche' && (
+                          <>
             {/* Configurazione Nome e Sottotitolo Gioco 2 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/5 p-3.5 rounded-xl border border-indigo-500/30">
               <div>
@@ -7364,54 +8100,11 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             </div>
               </>
             )}
-              </>
-            )}
-          </div>
+                          </>
+                        )}
 
-        </div>
-
-        {/* BOX 3 — Password (full width) */}
-        <div
-          className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-xl transition-all ${
-            collapsedSections.box3 ? 'px-6 py-4' : 'p-6 space-y-5'
-          }`}
-        >
-          <div
-            onClick={() => toggleSectionCollapsed('box3')}
-            className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
-              collapsedSections.box3 ? '' : 'border-b border-white/10 pb-4'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 font-extrabold flex items-center justify-center text-sm shrink-0">
-                3
-              </span>
-              <div>
-                <h3 className="text-lg font-bold text-white">BOX 3 — {state.gioco3?.titolo || 'Password & Bussolotti'}</h3>
-                <p className="text-[11px] text-slate-400">Modulo Password</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap shrink-0">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleOpenPasswordCardsPreview();
-                }}
-                title="Apri l'anteprima dei cartoncini del Gioco 3 (Password) con griglia, squadre, bomba e suggerimenti"
-                className="px-3 py-1 text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer"
-              >
-                🃏 Cartoncini
-              </button>
-              <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                3 Domande
-              </span>
-              {renderSectionToggleButton('box3', 'BOX 3')}
-            </div>
-          </div>
-
-          {!collapsedSections.box3 && (
-            <>
+                        {slot.moduleType === 'password' && (
+                          <>
           {/* Configurazione Nome e Sottotitolo Gioco 3 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/5 p-3.5 rounded-xl border border-emerald-500/30 max-w-xl">
             <div>
@@ -8106,46 +8799,11 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
           </div>
             </>
           )}
-            </>
-          )}
-        </div>
+                          </>
+                        )}
 
-        {/* BOX 4 — Frase Tempo (Full Width, BOX 5 rimosso dal setup) */}
-        <div className={collapsedSections.box4 ? '' : 'pt-2'}>
-          <div
-            className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-lg transition-all ${
-              collapsedSections.box4 ? 'px-6 py-4' : 'p-6 gap-5'
-            }`}
-          >
-            <div
-              onClick={() => toggleSectionCollapsed('box4')}
-              className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
-                collapsedSections.box4 ? '' : 'border-b border-white/10 pb-4'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 font-extrabold flex items-center justify-center text-sm shadow-inner shrink-0">
-                  4
-                </span>
-                <div>
-                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                    GIOCO 4 — {state.gioco4?.titolo || 'Frase Tempo'}
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    Inserisci e modifica le frasi misteriose da indovinare.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                  Frase Tempo
-                </span>
-                {renderSectionToggleButton('box4', 'GIOCO 4')}
-              </div>
-            </div>
-
-            {!collapsedSections.box4 && (
-              <>
+                        {slot.moduleType === 'frase_tempo' && (
+                          <>
             {/* Configurazione Nome e Sottotitolo Gioco 4 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/5 p-3.5 rounded-xl border border-cyan-500/30 max-w-xl">
               <div>
@@ -8716,47 +9374,11 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                 Totale: <strong className="text-white">{state.gioco4?.frasi?.length || 0}</strong> frasi salvate
               </span>
             </div>
-              </>
-            )}
-          </div>
-        </div>
+                          </>
+                        )}
 
-        {/* ==================== BOX 5: FINALE A SQUADRE ==================== */}
-        <div className={collapsedSections.box5 ? '' : 'pt-2'}>
-          <div
-            className={`bg-[#1c1c21] rounded-2xl border border-white/10 flex flex-col shadow-lg transition-all ${
-              collapsedSections.box5 ? 'px-6 py-4' : 'p-6 gap-5'
-            }`}
-          >
-            <div
-              onClick={() => toggleSectionCollapsed('box5')}
-              className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
-                collapsedSections.box5 ? '' : 'border-b border-white/10 pb-4'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-red-500/20 border border-red-500/40 text-red-400 font-extrabold flex items-center justify-center text-sm shadow-inner shrink-0">
-                  5
-                </span>
-                <div>
-                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                    GIOCO 5 — {state.gioco5?.titolo || 'Finale a Squadre'}
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    Sfida ad eliminazione diretta con il dado, piedistalli 3D a piramide e i 4 bonus (Dado, Switch, Arco, Scudo).
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-red-500/10 text-red-400 border border-red-500/20">
-                  Gran Finale
-                </span>
-                {renderSectionToggleButton('box5', 'GIOCO 5')}
-              </div>
-            </div>
-
-            {!collapsedSections.box5 && (
-              <>
+                        {slot.moduleType === 'finale_squadre' && (
+                          <>
             {/* Configurazione Nome e Sottotitolo Gioco 5 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/5 p-3.5 rounded-xl border border-red-500/30 max-w-xl">
               <div>
@@ -8847,10 +9469,10 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               </div>
 
               {/* Thumbnail Preview */}
-              {(state.gioco5?.sfondoGenerale || '/sfondo_finale_acqua.jpg') && (
+              {state.gioco5?.sfondoGenerale && (
                 <div className="relative w-full h-36 rounded-lg overflow-hidden border border-white/10 bg-black/40">
                   <img
-                    src={assetUrl(state.gioco5?.sfondoGenerale || '/sfondo_finale_acqua.jpg')}
+                    src={assetUrl(state.gioco5.sfondoGenerale)}
                     alt="Anteprima sfondo finale"
                     className="w-full h-full object-cover"
                   />
@@ -9880,10 +10502,16 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
               )
               )}
             </div>
-              </>
-            )}
-          </div>
-        </div>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
 
         {/* BOX PUNTEGGI — Impostazioni dei Punteggi */}
         <div className={collapsedSections.punteggi ? '' : 'pt-2'}>
@@ -10049,6 +10677,37 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
         </div>
 
       </main>
+
+      <EditionsManagerModal
+        isOpen={editionsModalOpen}
+        initialView={editionsModalInitialView}
+        editions={editions}
+        activeEditionId={activeEditionId}
+        rootDir={editionsRootDir}
+        busyAction={editionsBusyAction}
+        onClose={() => setEditionsModalOpen(false)}
+        onActivate={handleActivateEdition}
+        onCreate={handleCreateEdition}
+        onDuplicate={handleDuplicateEdition}
+        onUpdateMeta={handleUpdateEditionMeta}
+        onDelete={handleDeleteEdition}
+        onPruneMedia={handlePruneEditionMedia}
+        onExportPackage={handleExportEditionPackage}
+        onImportPackage={handleImportEditionPackage}
+        onOpenFolder={handleOpenEditionsFolder}
+      />
+      <GameSlotPickerModal
+        isOpen={gamePickerState.open}
+        mode={gamePickerState.mode}
+        targetBoxNum={gamePickerState.targetBoxNum}
+        currentSlot={
+          gamePickerState.targetSlotId
+            ? gameSlots.find((s) => s.id === gamePickerState.targetSlotId) || null
+            : null
+        }
+        onClose={() => setGamePickerState({ open: false, mode: 'add' })}
+        onConfirm={handleConfirmGamePicker}
+      />
     </div>
   );
 }

@@ -180,9 +180,40 @@ export const KNOWN_PUBLIC_ASSETS: Record<string, string> = {
   'imperio_island_map.jpg': '/Mappa/imperio_island_map.jpg',
 };
 
+export function isEditionAssetPath(value: string | undefined | null): boolean {
+  if (!value || typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return trimmed.startsWith('/editions/') || trimmed.startsWith('editions/');
+}
+
+function encodeEditionPathname(rawPath: string): string {
+  const normalized = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+  const qIdx = normalized.indexOf('?');
+  const pathPart = qIdx >= 0 ? normalized.slice(0, qIdx) : normalized;
+  const queryPart = qIdx >= 0 ? normalized.slice(qIdx) : '';
+  const encodedPath = pathPart
+    .normalize('NFC')
+    .split('/')
+    .map((segment) => {
+      if (!segment) return '';
+      try {
+        return encodeURIComponent(decodeURIComponent(segment));
+      } catch {
+        return encodeURIComponent(segment);
+      }
+    })
+    .join('/');
+  return `${encodedPath}${queryPart}`;
+}
+
 export function findKnownPublicAsset(rawNameOrPath: string | undefined | null): string | null {
   if (!rawNameOrPath || typeof rawNameOrPath !== 'string') return null;
   let clean = rawNameOrPath.trim().normalize('NFC');
+
+  // I file isolati nelle cartelle Edizioni non vanno mai riscritti su asset legacy di public/
+  if (isEditionAssetPath(clean)) {
+    return null;
+  }
 
   // Se è già un percorso valido con cartelle (es. Icone/..., Audio/..., ecc.)
   // e NON è un idb:// o data:, non deve essere riscritto a meno che non sia un path non esistente noto!
@@ -287,6 +318,10 @@ const NON_ASSET_TEXT_KEYS = new Set([
   'parola',
   'parolaBomba',
   'paroleNulle',
+  'regoleDescrizione',
+  'definizione',
+  'rispostaAperta',
+  'tema',
 ]);
 
 function looksLikeAssetRef(value: string): boolean {
@@ -307,6 +342,7 @@ function looksLikeAssetRef(value: string): boolean {
 export function sanitizeSetupStateWithKnownAssets<T>(obj: T): T {
   if (!obj) return obj;
   if (typeof obj === 'string') {
+    if (isEditionAssetPath(obj)) return obj;
     if (!looksLikeAssetRef(obj)) return obj;
     if (!isVideoOrAudioRef(obj) && (obj.includes('1001Nadia') || obj.includes('sfondo_nadia_lampada') || obj.includes('lampada'))) {
       return '/Icone/sfondi/sfondo_nadia_lampada.jpg' as unknown as T;
@@ -412,6 +448,19 @@ export async function preloadAllLargeFiles(): Promise<void> {
 export function assetUrl(path: string | undefined | null): string {
   if (!path) return '';
   let trimmed = path.trim();
+
+  // File isolati dell'edizione (IMPERIO/Edizioni/<id>/media/...):
+  // - In Electron (dev e prod file://): serviti dal server Express locale (http://127.0.0.1:<port>/editions/...)
+  // - Su iPad / OBS / browser remoto: serviti root-relative (/editions/...) dallo stesso server Express o Vite
+  if (isEditionAssetPath(trimmed)) {
+    const encoded = encodeEditionPathname(trimmed);
+    const localMediaBase =
+      typeof window !== 'undefined' ? (window as any).electron?.localMediaBaseUrl : '';
+    if (localMediaBase && typeof localMediaBase === 'string') {
+      return `${localMediaBase.replace(/\/+$/, '')}${encoded}`;
+    }
+    return encoded;
+  }
 
   // Reindirizzamento garantito per lo sfondo della lampada di Nadia (solo immagini, mai video/audio)
   if (!isVideoOrAudioRef(trimmed) && (trimmed.includes('1001Nadia') || trimmed.includes('sfondo_nadia_lampada') || trimmed.includes('lampada'))) {

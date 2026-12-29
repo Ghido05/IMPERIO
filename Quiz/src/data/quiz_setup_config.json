@@ -1595,8 +1595,8 @@
     "audioTransizione": "/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3?v=1797282819894",
     "audioCoppa": "/Audio/strumenti/we are the champions.mp3",
     "titoliDiCoda": {
-      "modalita": "auto",
-      "videoUrl": "",
+      "modalita": "video",
+      "videoUrl": "/Video/Imperio VIII - titoli finali.mp4?v=1798310257890",
       "titolo": "IMPERIO VIII",
       "sottotitolo": "TITOLI DI CODA",
       "sfondo": "",

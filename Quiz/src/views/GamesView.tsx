@@ -11,6 +11,7 @@ const BUZZER_SLIDE_TYPES = new Set<SlideType>([
   'img',
   'music',
   'finale_squadre',
+  'custom_quiz',
 ]);
 
 export default function GamesView() {

@@ -8,9 +8,17 @@ import SpiegazioneBox3Board from './SpiegazioneBox3Board';
 import SpiegazioneBox4Board from './SpiegazioneBox4Board';
 import SpiegazioneBox5Board from './SpiegazioneBox5Board';
 import { assetUrl } from './lib/assetUrl';
+import {
+  resolveGameSlots,
+  getModuleMeta,
+  type GameModuleType,
+} from './lib/gameRegistry';
 
 export interface MappaTorneoData {
   boxNum?: number;
+  moduleType?: GameModuleType;
+  phase?: 1 | 2 | 3;
+  regoleDescrizione?: string;
   videoUrl?: string;
   src?: string;
   titolo?: string;
@@ -42,6 +50,7 @@ interface ZoneInfo {
   badgeEmoji: string;
   accentColor: string;
   bgGradient: string;
+  moduleType: GameModuleType;
 }
 
 const ZONES: ZoneInfo[] = [
@@ -59,6 +68,7 @@ const ZONES: ZoneInfo[] = [
     badgeEmoji: '🎵',
     accentColor: '#f59e0b',
     bgGradient: 'from-amber-500 to-orange-600',
+    moduleType: 'nessuno',
   },
   {
     id: 2,
@@ -74,6 +84,7 @@ const ZONES: ZoneInfo[] = [
     badgeEmoji: '📊',
     accentColor: '#3b82f6',
     bgGradient: 'from-blue-500 to-indigo-600',
+    moduleType: 'classifiche',
   },
   {
     id: 3,
@@ -89,6 +100,7 @@ const ZONES: ZoneInfo[] = [
     badgeEmoji: '🗝️',
     accentColor: '#10b981',
     bgGradient: 'from-emerald-500 to-teal-600',
+    moduleType: 'password',
   },
   {
     id: 4,
@@ -104,6 +116,7 @@ const ZONES: ZoneInfo[] = [
     badgeEmoji: '⏱️',
     accentColor: '#8b5cf6',
     bgGradient: 'from-purple-500 to-violet-600',
+    moduleType: 'frase_tempo',
   },
   {
     id: 5,
@@ -119,8 +132,78 @@ const ZONES: ZoneInfo[] = [
     badgeEmoji: '⚔️',
     accentColor: '#ef4444',
     bgGradient: 'from-rose-500 to-red-700',
+    moduleType: 'finale_squadre',
   },
 ];
+
+const MODULE_ZONE_DEFAULTS: Record<
+  GameModuleType,
+  { subtitle: string; description: string; badgeEmoji: string; accentColor: string; bgGradient: string }
+> = {
+  nessuno: {
+    subtitle: 'Musica & Immagini',
+    description: 'Ascolta i 5 frammenti strumentali o scopri la griglia a tasselli per indovinare il personaggio misterioso.',
+    badgeEmoji: '🎵',
+    accentColor: '#f59e0b',
+    bgGradient: 'from-amber-500 to-orange-600',
+  },
+  classifiche: {
+    subtitle: 'Classifica & Classifica Musicale',
+    description: 'Rivelazione progressiva di 10 indizi e scomposizione di 7 tracce audio per comporre il brano perfetto.',
+    badgeEmoji: '📊',
+    accentColor: '#3b82f6',
+    bgGradient: 'from-blue-500 to-indigo-600',
+  },
+  password: {
+    subtitle: 'Sfida a Squadre & Bussolotti',
+    description: 'Conquista le parole della griglia a turni e tenta la fortuna con i Bussolotti per accumulare bonus preziosi.',
+    badgeEmoji: '🗝️',
+    accentColor: '#10b981',
+    bgGradient: 'from-emerald-500 to-teal-600',
+  },
+  frase_tempo: {
+    subtitle: 'Corsa contro il Cronometro',
+    description: 'Il tempo stringe! Indovina la frase nascosta entro 30 secondi per guadagnare punti decrescenti.',
+    badgeEmoji: '⏱️',
+    accentColor: '#8b5cf6',
+    bgGradient: 'from-purple-500 to-violet-600',
+  },
+  finale_squadre: {
+    subtitle: "L'Arena d'Acqua & La Scalinata del Trono",
+    description: "Scontro finale sull'arena d'acqua! I prescelti si sfidano sui cubi sospesi: chi sbaglia fa splash! Chi conquisterà la scalinata verso il trono?",
+    badgeEmoji: '⚔️',
+    accentColor: '#ef4444',
+    bgGradient: 'from-rose-500 to-red-700',
+  },
+  cruciverba: {
+    subtitle: 'Parole Incrociate a Squadre',
+    description: 'Svela le definizioni e incrocia le lettere nella griglia per completare tutti i livelli del cruciverba.',
+    badgeEmoji: '🧩',
+    accentColor: '#06b6d4',
+    bgGradient: 'from-cyan-500 to-teal-600',
+  },
+  custom_quiz: {
+    subtitle: 'Sfida Personalizzata',
+    description: 'Domande personalizzate con pulsantiera, opzioni a scelta multipla o indizi progressivi e media sincronizzati.',
+    badgeEmoji: '🎯',
+    accentColor: '#f97316',
+    bgGradient: 'from-orange-500 to-rose-600',
+  },
+};
+
+function buildCurveBetweenZones(from: ZoneInfo, to: ZoneInfo): BezierCurve {
+  const x0 = from.x * 19.2;
+  const y0 = from.y * 10.8;
+  const x3 = to.x * 19.2;
+  const y3 = to.y * 10.8;
+  const dx = x3 - x0;
+  return {
+    p0: { x: x0, y: y0 },
+    p1: { x: x0 + dx * 0.35, y: y0 + (y3 - y0) * 0.12 },
+    p2: { x: x0 + dx * 0.65, y: y3 - (y3 - y0) * 0.12 },
+    p3: { x: x3, y: y3 },
+  };
+}
 
 // Curve Bézier cubiche esatte corrispondenti ai tracciati SVG tra le sezioni
 interface BezierCurve {
@@ -257,7 +340,139 @@ function HeavyCloudBlanket({ isDissolving = false }: { isDissolving?: boolean })
 
 export default function MappaTorneoBoard({ interactive = true, revealAll = false, isPresenter }: MappaTorneoBoardProps) {
   const data = useGameData<MappaTorneoData>();
-  const activeBox = data?.boxNum && data.boxNum >= 1 && data.boxNum <= 5 ? data.boxNum : 1;
+
+  // Configurazione setup con fallback su localStorage (reattiva)
+  const [setupConfig, setSetupConfig] = useState<any>(() => {
+    try {
+      const raw = localStorage.getItem('imperio_quiz_setup_config_v1');
+      if (raw) return JSON.parse(raw);
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+
+  // Nomi squadre sincronizzati dal setup
+  const [teamNames, setTeamNames] = useState<string[]>(() => {
+    if (Array.isArray(setupConfig?.punteggi?.nomiSquadre)) {
+      return setupConfig.punteggi.nomiSquadre;
+    }
+    return ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
+  });
+
+  useEffect(() => {
+    const loadSetup = () => {
+      const saved = localStorage.getItem('imperio_quiz_setup_config_v1');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          setSetupConfig(parsed);
+          if (Array.isArray(parsed?.punteggi?.nomiSquadre)) {
+            setTeamNames(parsed.punteggi.nomiSquadre);
+          }
+        } catch {}
+      }
+    };
+    window.addEventListener('storage', loadSetup);
+    window.addEventListener('local-storage-update', loadSetup);
+    return () => {
+      window.removeEventListener('storage', loadSetup);
+      window.removeEventListener('local-storage-update', loadSetup);
+    };
+  }, []);
+
+  const resolvedSlots = useMemo(() => {
+    if (!setupConfig) return null;
+    try {
+      return resolveGameSlots(setupConfig);
+    } catch {
+      return null;
+    }
+  }, [setupConfig]);
+
+  const dynamicZones: ZoneInfo[] = useMemo(() => {
+    if (!resolvedSlots || resolvedSlots.length === 0) {
+      return ZONES;
+    }
+
+    const fase1Name = setupConfig?.box0?.fase1Titolo || 'I PRODROMI DELLO SCONTRO';
+    const fase2Name = setupConfig?.box0?.fase2Titolo || 'LA CORSA AGLI EQUIPAGGIAMENTI';
+    const fase3Name = setupConfig?.box0?.fase3Titolo || 'TERMOPILI';
+    const yWave = [62, 29, 73, 33, 62, 31, 70, 35];
+    const total = resolvedSlots.length;
+
+    return resolvedSlots.map((slot, idx) => {
+      const boxId = idx + 1;
+      const meta = getModuleMeta(slot.moduleType);
+      const defaults = MODULE_ZONE_DEFAULTS[slot.moduleType] || MODULE_ZONE_DEFAULTS.custom_quiz;
+
+      // Mantiene le coordinate cinematografiche esatte di IMPERIO VIII quando ci sono 5 giochi
+      let x: number;
+      let y: number;
+      let zoomX: number;
+      let zoomY: number;
+      if (total === 5) {
+        const canonical = ZONES[idx];
+        x = canonical.x;
+        y = canonical.y;
+        zoomX = canonical.zoomX;
+        zoomY = canonical.zoomY;
+      } else {
+        x = total === 1 ? 50 : 20 + (idx * 60) / (total - 1);
+        y = yWave[idx % yWave.length];
+        zoomX = x;
+        zoomY = Math.max(18, y - 8);
+      }
+
+      const phaseNum = slot.phase || meta.defaultPhase;
+      const phaseLabel =
+        phaseNum === 1
+          ? `FASE 1: ${fase1Name.toUpperCase()}`
+          : phaseNum === 2
+          ? `FASE 2: ${fase2Name.toUpperCase()}`
+          : `FASE FINALE: ${fase3Name.toUpperCase()}`;
+
+      const slotData = (slot.data || {}) as any;
+      const title = (slot.titolo || slotData.titolo || meta.name).toUpperCase();
+      const subtitle = slot.sottotitolo || slotData.sottotitolo || defaults.subtitle;
+      const description =
+        (slot.moduleType === 'custom_quiz' && slotData.regoleDescrizione) ||
+        defaults.description;
+
+      return {
+        id: boxId,
+        x,
+        y,
+        zoomX,
+        zoomY,
+        title,
+        phaseNumber: phaseNum,
+        phaseLabel,
+        subtitle,
+        description,
+        badgeEmoji: defaults.badgeEmoji,
+        accentColor: defaults.accentColor,
+        bgGradient: defaults.bgGradient,
+        moduleType: slot.moduleType,
+      };
+    });
+  }, [resolvedSlots, setupConfig]);
+
+  const dynamicCurves: Record<number, BezierCurve> = useMemo(() => {
+    if (dynamicZones.length === 5) {
+      return SEGMENT_CURVES;
+    }
+    const curves: Record<number, BezierCurve> = {};
+    for (let i = 1; i < dynamicZones.length; i++) {
+      curves[dynamicZones[i].id] = buildCurveBetweenZones(dynamicZones[i - 1], dynamicZones[i]);
+    }
+    return curves;
+  }, [dynamicZones]);
+
+  const activeBox =
+    data?.boxNum && data.boxNum >= 1 && data.boxNum <= dynamicZones.length
+      ? data.boxNum
+      : 1;
   const slideId = data?.slideId || `box${activeBox}_mappa_spiegazione`;
   const rawVideoUrl = data?.videoUrl || data?.src || '';
   const hasVideo = Boolean(rawVideoUrl);
@@ -277,40 +492,6 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
     }
     return true;
   }, [isPresenter]);
-
-  // Nomi squadre sincronizzati dal setup
-  const [teamNames, setTeamNames] = useState<string[]>(() => {
-    const saved = localStorage.getItem('imperio_quiz_setup_config_v1');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed?.punteggi?.nomiSquadre)) {
-          return parsed.punteggi.nomiSquadre;
-        }
-      } catch {}
-    }
-    return ['SQUADRA 1', 'SQUADRA 2', 'SQUADRA 3'];
-  });
-
-  useEffect(() => {
-    const loadNames = () => {
-      const saved = localStorage.getItem('imperio_quiz_setup_config_v1');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed?.punteggi?.nomiSquadre)) {
-            setTeamNames(parsed.punteggi.nomiSquadre);
-          }
-        } catch {}
-      }
-    };
-    window.addEventListener('storage', loadNames);
-    window.addEventListener('local-storage-update', loadNames);
-    return () => {
-      window.removeEventListener('storage', loadNames);
-      window.removeEventListener('local-storage-update', loadNames);
-    };
-  }, []);
 
   // STATO SINCRONIZZATO: Passo di sblocco della sezione corrente
   // 0 = Personaggi alla sezione precedente, nuova sezione coperta da nuvole con "?"
@@ -344,29 +525,24 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
     }
   }, [activeBox, isZoomed]);
 
-  // Configurazione setup con fallback su localStorage
-  const setupConfig = useMemo(() => {
-    try {
-      const raw = localStorage.getItem('imperio_quiz_setup_config_v1');
-      if (raw) return JSON.parse(raw);
-    } catch {
-      // ignore
-    }
-    return null;
-  }, []);
-
   const shouldPlayAudio = useMemo(() => {
     if (!interactive) return false;
     return isPresenterMode;
   }, [interactive, isPresenterMode]);
 
+  const activeSlotData = useMemo(() => {
+    if (!resolvedSlots || !resolvedSlots[activeBox - 1]) return null;
+    return (resolvedSlots[activeBox - 1].data || {}) as any;
+  }, [resolvedSlots, activeBox]);
+
   const transitionAudioUrl = useMemo(() => {
     return (
       data?.audioTransizione ||
+      activeSlotData?.audioTransizione ||
       setupConfig?.[`gioco${activeBox}`]?.audioTransizione ||
       '/Audio/strumenti/0_1_2_3_4_5YO CONTIGO TU CONMIGO BREVE.mp3'
     );
-  }, [data?.audioTransizione, setupConfig, activeBox]);
+  }, [data?.audioTransizione, activeSlotData, setupConfig, activeBox]);
 
   const transitionAudioRef = useRef<HTMLAudioElement | null>(null);
   const [isAudioPlaying, setIsAudioPlaying] = useState<boolean>(false);
@@ -442,34 +618,12 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
     };
   }, [stopTransitionAudio]);
 
-  const dynamicZones = useMemo(() => {
-    return ZONES.map((z) => {
-      let customTitle = z.title;
-      let customSubtitle = z.subtitle;
-      if (z.id === 1 && setupConfig?.gioco1?.titolo) {
-        customTitle = setupConfig.gioco1.titolo.toUpperCase();
-        if (setupConfig.gioco1.sottotitolo) customSubtitle = setupConfig.gioco1.sottotitolo;
-      } else if (z.id === 2 && setupConfig?.gioco2?.titolo) {
-        customTitle = setupConfig.gioco2.titolo.toUpperCase();
-        if (setupConfig.gioco2.sottotitolo) customSubtitle = setupConfig.gioco2.sottotitolo;
-      } else if (z.id === 3 && setupConfig?.gioco3?.titolo) {
-        customTitle = setupConfig.gioco3.titolo.toUpperCase();
-        if (setupConfig.gioco3.sottotitolo) customSubtitle = setupConfig.gioco3.sottotitolo;
-      } else if (z.id === 4 && setupConfig?.gioco4?.titolo) {
-        customTitle = setupConfig.gioco4.titolo.toUpperCase();
-        if (setupConfig.gioco4.sottotitolo) customSubtitle = setupConfig.gioco4.sottotitolo;
-      } else if (z.id === 5 && setupConfig?.gioco5?.titolo) {
-        customTitle = setupConfig.gioco5.titolo.toUpperCase();
-        if (setupConfig.gioco5.sottotitolo) customSubtitle = setupConfig.gioco5.sottotitolo;
-      }
-      return { ...z, title: customTitle, subtitle: customSubtitle };
-    });
-  }, [setupConfig]);
-
   // Trova la zona corrente attiva
   const targetZone = useMemo(() => {
     return dynamicZones.find((z) => z.id === activeBox) || dynamicZones[0];
   }, [dynamicZones, activeBox]);
+
+  const targetModule: GameModuleType = data?.moduleType || targetZone.moduleType;
 
   // Gestione dell'animazione di marcia dei personaggi lungo la curva Bézier
   useEffect(() => {
@@ -513,12 +667,12 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
     if (activeBox === 1) {
       return { x: dynamicZones[0].x, y: dynamicZones[0].y };
     }
-    const curve = SEGMENT_CURVES[activeBox];
+    const curve = dynamicCurves[activeBox];
     if (!curve) {
       return { x: targetZone.x, y: targetZone.y };
     }
     return getPointOnCubicBezier(curve, animProgress);
-  }, [activeBox, animProgress, targetZone, dynamicZones]);
+  }, [activeBox, animProgress, targetZone, dynamicZones, dynamicCurves]);
 
   // La sezione è considerata visivamente scoperta quando i personaggi hanno quasi completato la marcia
   const isSectionRevealed = activeBox === 1 || animProgress >= 0.85;
@@ -911,49 +1065,25 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
             </filter>
           </defs>
 
-          {/* S1: Zona 1 -> Zona 2 */}
-          <path
-            d="M 422 670 C 470 510, 580 400, 662 308"
-            stroke={activeBox > 2 || (activeBox === 2 && animProgress > 0) ? '#fbbf24' : 'rgba(255,255,255,0.22)'}
-            strokeWidth={activeBox > 2 || (activeBox === 2 && animProgress > 0) ? '7' : '4'}
-            strokeDasharray={activeBox > 2 || (activeBox === 2 && animProgress > 0) ? '14 10' : '6 8'}
-            strokeLinecap="round"
-            className={activeBox > 2 || (activeBox === 2 && animProgress > 0) ? 'animate-path-dash' : ''}
-            filter={activeBox > 2 || (activeBox === 2 && animProgress > 0) ? 'url(#glowEffect)' : undefined}
-          />
-
-          {/* S2: Zona 2 -> Zona 3 */}
-          <path
-            d="M 662 308 C 710 470, 770 720, 922 799"
-            stroke={activeBox > 3 || (activeBox === 3 && animProgress > 0) ? '#fbbf24' : 'rgba(255,255,255,0.22)'}
-            strokeWidth={activeBox > 3 || (activeBox === 3 && animProgress > 0) ? '7' : '4'}
-            strokeDasharray={activeBox > 3 || (activeBox === 3 && animProgress > 0) ? '14 10' : '6 8'}
-            strokeLinecap="round"
-            className={activeBox > 3 || (activeBox === 3 && animProgress > 0) ? 'animate-path-dash' : ''}
-            filter={activeBox > 3 || (activeBox === 3 && animProgress > 0) ? 'url(#glowEffect)' : undefined}
-          />
-
-          {/* S3: Zona 3 -> Zona 4 */}
-          <path
-            d="M 922 799 C 1050 750, 1140 500, 1219 362"
-            stroke={activeBox > 4 || (activeBox === 4 && animProgress > 0) ? '#fbbf24' : 'rgba(255,255,255,0.22)'}
-            strokeWidth={activeBox > 4 || (activeBox === 4 && animProgress > 0) ? '7' : '4'}
-            strokeDasharray={activeBox > 4 || (activeBox === 4 && animProgress > 0) ? '14 10' : '6 8'}
-            strokeLinecap="round"
-            className={activeBox > 4 || (activeBox === 4 && animProgress > 0) ? 'animate-path-dash' : ''}
-            filter={activeBox > 4 || (activeBox === 4 && animProgress > 0) ? 'url(#glowEffect)' : undefined}
-          />
-
-          {/* S4: Zona 4 -> Zona 5 */}
-          <path
-            d="M 1219 362 C 1320 440, 1440 550, 1498 670"
-            stroke={activeBox > 5 || (activeBox === 5 && animProgress > 0) ? '#fbbf24' : 'rgba(255,255,255,0.22)'}
-            strokeWidth={activeBox > 5 || (activeBox === 5 && animProgress > 0) ? '7' : '4'}
-            strokeDasharray={activeBox > 5 || (activeBox === 5 && animProgress > 0) ? '14 10' : '6 8'}
-            strokeLinecap="round"
-            className={activeBox > 5 || (activeBox === 5 && animProgress > 0) ? 'animate-path-dash' : ''}
-            filter={activeBox > 5 || (activeBox === 5 && animProgress > 0) ? 'url(#glowEffect)' : undefined}
-          />
+          {/* Sentieri dinamici tra tutte le zone del torneo */}
+          {dynamicZones.slice(1).map((zone) => {
+            const curve = dynamicCurves[zone.id];
+            if (!curve) return null;
+            const d = `M ${Math.round(curve.p0.x)} ${Math.round(curve.p0.y)} C ${Math.round(curve.p1.x)} ${Math.round(curve.p1.y)}, ${Math.round(curve.p2.x)} ${Math.round(curve.p2.y)}, ${Math.round(curve.p3.x)} ${Math.round(curve.p3.y)}`;
+            const isLit = activeBox > zone.id || (activeBox === zone.id && animProgress > 0);
+            return (
+              <path
+                key={`seg_${zone.id}`}
+                d={d}
+                stroke={isLit ? '#fbbf24' : 'rgba(255,255,255,0.22)'}
+                strokeWidth={isLit ? '7' : '4'}
+                strokeDasharray={isLit ? '14 10' : '6 8'}
+                strokeLinecap="round"
+                className={isLit ? 'animate-path-dash' : ''}
+                filter={isLit ? 'url(#glowEffect)' : undefined}
+              />
+            );
+          })}
         </svg>
 
         {/* ELEMENTO CENTRALE: LAMPADA MAGICA DI ALADINO (VISIBILE SENZA ALCUN TESTO SPOILER) */}
@@ -1245,7 +1375,7 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
           ========================================================================= */}
       {showVideoOverlay && (
         <div className="absolute inset-0 z-50 bg-black flex flex-col items-center justify-center animate-fade-in">
-          {targetZone.id === 1 && (!hasVideo || rawVideoUrl.includes('spiegazione_box1') || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
+          {targetModule === 'nessuno' && (!hasVideo || rawVideoUrl.includes('spiegazione_box1') || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
             <div className="relative w-full h-full flex items-center justify-center">
               {/* Scheda Spiegazione Regole Ufficiale Gioco 1 (Il mio nome è nessuno) */}
               <GameDataProvider
@@ -1285,7 +1415,7 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
                 </button>
               )}
             </div>
-          ) : targetZone.id === 2 && (!hasVideo || rawVideoUrl.includes('spiegazione_box2') || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
+          ) : targetModule === 'classifiche' && (!hasVideo || rawVideoUrl.includes('spiegazione_box2') || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
             <div className="relative w-full h-full flex items-center justify-center">
               {/* Scheda Spiegazione Regole Ufficiale Gioco 2 (Top 10 / Classifiche) */}
               <GameDataProvider
@@ -1325,7 +1455,7 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
                 </button>
               )}
             </div>
-          ) : targetZone.id === 3 && (!hasVideo || rawVideoUrl.includes('spiegazione_box3') || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
+          ) : targetModule === 'password' && (!hasVideo || rawVideoUrl.includes('spiegazione_box3') || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
             <div className="relative w-full h-full flex items-center justify-center">
               {/* Scheda Spiegazione Regole Ufficiale Gioco 3 (Password & Bussolotti) */}
               <GameDataProvider
@@ -1365,7 +1495,7 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
                 </button>
               )}
             </div>
-          ) : targetZone.id === 4 && (!hasVideo || rawVideoUrl.includes('spiegazione_box4') || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
+          ) : targetModule === 'frase_tempo' && (!hasVideo || rawVideoUrl.includes('spiegazione_box4') || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
             <div className="relative w-full h-full flex items-center justify-center">
               {/* Scheda Spiegazione Regole Ufficiale Gioco 4 (Frase a Tempo) */}
               <GameDataProvider
@@ -1405,7 +1535,7 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
                 </button>
               )}
             </div>
-          ) : targetZone.id === 5 && (!hasVideo || rawVideoUrl.includes('spiegazione_box5') || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
+          ) : targetModule === 'finale_squadre' && (!hasVideo || rawVideoUrl.includes('spiegazione_box5') || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
             <div className="relative w-full h-full flex items-center justify-center">
               {/* Scheda Spiegazione Regole Ufficiale Gioco 5 (Termopili - Scontro Finale) */}
               <GameDataProvider
@@ -1431,6 +1561,51 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
               </GameDataProvider>
 
               {/* Pulsante per Tornare alla Mappa in Alto a Destra (Solo Relatore) */}
+              {interactive && isPresenterMode && (
+                <button
+                  type="button"
+                  onClick={handleReturnToMap}
+                  className="absolute top-6 right-6 z-50 px-5 py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/20 text-white font-bold text-xs tracking-wider uppercase shadow-2xl backdrop-blur-md flex items-center gap-2 cursor-pointer transition-all hover:scale-105"
+                  title="Torna alla Mappa dell'Isola (M o ESC)"
+                >
+                  <span>🗺️ Torna alla Mappa</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 font-mono text-amber-300">
+                    M
+                  </span>
+                </button>
+              )}
+            </div>
+          ) : (targetModule === 'cruciverba' || targetModule === 'custom_quiz') && (!hasVideo || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
+            <div className="relative w-full h-full flex items-center justify-center overflow-hidden bg-[#0b0e14]">
+              {data?.sfondoSpiegazione && (
+                <img
+                  src={assetUrl(data.sfondoSpiegazione)}
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-cover opacity-35 pointer-events-none"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/45 to-black/80 pointer-events-none" />
+              <div className="relative z-10 max-w-4xl w-full mx-12 p-12 rounded-3xl bg-slate-950/85 border border-white/15 shadow-2xl backdrop-blur-md text-center flex flex-col items-center gap-6">
+                <div className="flex items-center gap-3">
+                  <span className="px-4 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-sm font-black uppercase tracking-widest text-amber-300">
+                    BOX {targetZone.id} • {targetZone.phaseLabel}
+                  </span>
+                </div>
+                <div className="text-6xl">{targetZone.badgeEmoji}</div>
+                <h2 className="text-5xl font-black uppercase tracking-wide text-white drop-shadow">
+                  {targetZone.title}
+                </h2>
+                {targetZone.subtitle && (
+                  <p className="text-xl font-bold text-amber-300/90 uppercase tracking-wider">
+                    {targetZone.subtitle}
+                  </p>
+                )}
+                <div className="w-24 h-1 rounded-full bg-amber-400/60" />
+                <p className="text-2xl text-slate-200 leading-relaxed whitespace-pre-line max-w-3xl">
+                  {data?.regoleDescrizione || targetZone.description}
+                </p>
+              </div>
+
               {interactive && isPresenterMode && (
                 <button
                   type="button"

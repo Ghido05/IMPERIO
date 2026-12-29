@@ -11,6 +11,7 @@ import { formatScoreNumber } from '../lib/formatUtils';
 import { assetUrl } from '../lib/assetUrl';
 import { getNadiaQuestionOrder, isValidNadiaOrder } from '../lib/nadiaUtils';
 import { getPasswordBox3StarterIdx, getPasswordTurnSequence } from '../lib/passwordUtils';
+import { resolveGameSlots, getModuleMeta, applyGameSlotsToState } from '../lib/gameRegistry';
 import {
   buildScalettaFromSetupState,
   computeScalettaTimingStatus,
@@ -143,12 +144,15 @@ function IpadContent() {
       const activeQuestionVal = localStorage.getItem('playstate_active_question') || '1';
       const activeBox = parseInt(activeBoxVal, 10);
       const activeQuestion = parseInt(activeQuestionVal, 10);
+      const resolvedSlots = setupState ? resolveGameSlots(setupState) : [];
+      const activeSlot = activeBox >= 1 ? resolvedSlots[activeBox - 1] || null : null;
+      const activeModule = activeSlot?.moduleType || null;
 
-      // Se siamo nei giochi password (Box 3), la squadra di turno attiva è definita da password_current_team
+      // Se siamo nei giochi password, la squadra di turno attiva è definita da password_current_team
       if (
-        currentSlideType === 'password_prescelti' || 
-        currentSlideType === 'password_squadre' || 
-        activeBox === 3
+        currentSlideType === 'password_prescelti' ||
+        currentSlideType === 'password_squadre' ||
+        activeModule === 'password'
       ) {
         const mancheStored = localStorage.getItem('password_current_manche');
         const mancheIdx = mancheStored && mancheStored !== 'null'
@@ -166,8 +170,12 @@ function IpadContent() {
         return;
       }
 
-      // Se siamo nel box 2 (giochi a classifica / classifica musicale)
-      if (activeBox === 2 || (currentSlideId && currentSlideId.startsWith('box2_'))) {
+      // Se siamo nei giochi a classifica / classifica musicale
+      if (
+        activeModule === 'classifiche' ||
+        currentSlideType === 'classifica' ||
+        currentSlideType === 'classifica_musicale'
+      ) {
         const val = localStorage.getItem('playstate_box2_active_team_idx');
         if (val && val !== 'null') {
           setBookedTeam(parseInt(val, 10) + 1);
@@ -209,8 +217,8 @@ function IpadContent() {
         return;
       }
 
-      // Se siamo nel box 4 (Frase con tempo)
-      if (activeBox === 4 || (currentSlideId && currentSlideId.includes('frase'))) {
+      // Se siamo in Frase con tempo
+      if (activeModule === 'frase_tempo' || currentSlideType === 'gioco_frase_tempo' || (currentSlideId && currentSlideId.includes('frase'))) {
         const winTeamVal = localStorage.getItem(`playstate_box4_winning_team`);
         if (winTeamVal && winTeamVal !== 'null') {
           setBookedTeam(parseInt(winTeamVal, 10) + 1);
@@ -231,7 +239,7 @@ function IpadContent() {
         setBookedTeam(parseInt(val, 10));
       } else {
         const box1ActiveQ = localStorage.getItem('playstate_active_question') || '1';
-        const box1Key = `playstate_box1_q${box1ActiveQ}_booked_team`;
+        const box1Key = `playstate_box${activeBox}_q${box1ActiveQ}_booked_team`;
         const box1Val = localStorage.getItem(box1Key);
         if (box1Val && box1Val !== 'null') {
           setBookedTeam(parseInt(box1Val, 10));
@@ -775,83 +783,104 @@ function IpadContent() {
       };
     }
 
+    const resolvedSlots = setupState ? resolveGameSlots(setupState) : [];
+    const activeSlot = activeBox >= 1 ? resolvedSlots[activeBox - 1] || null : null;
+    const activeModule = activeSlot?.moduleType || null;
+    const activeMeta = activeSlot ? getModuleMeta(activeSlot.moduleType) : null;
+    const activeTitle = activeSlot?.titolo || activeMeta?.name || `Box ${activeBox}`;
+
     // 0b. Mappa dell'Isola e Spiegazione Gioco (prima della Domanda #1)
     if (activeQuestion === 0 || currentSlideId.endsWith('_mappa_spiegazione') || currentSlideId.endsWith('_video_spiegazione')) {
-      const titles: Record<number, string> = {
-        1: 'Il mio nome è nessuno',
-        2: 'Classifiche',
-        3: 'Password',
-        4: 'Frase Tempo',
-        5: 'Termopili (Scontro Finale)',
-      };
       return {
         box: activeBox,
         question: 0,
-        label: `BOX ${activeBox} — 🗺️ Mappa & Spiegazione (${titles[activeBox] || ''})`,
+        label: `BOX ${activeBox} — 🗺️ Mappa & Spiegazione (${activeTitle})`,
         note: (activeSlide?.data as any)?.notePresentatore || `Mappa dell'Isola e Spiegazione per il Box ${activeBox}`,
         saveKey: null
       };
     }
 
-    // 1. Box 1: Il mio nome è nessuno (Domande 1-10)
-    if (activeBox === 1 || currentSlideId.startsWith('box1_')) {
-      const qNum = currentSlideId.startsWith('box1_q')
-        ? parseInt(currentSlideId.replace('box1_q', ''), 10) || activeQuestion
-        : activeQuestion;
-      const note = setupState?.gioco1?.questions?.[qNum]?.notePresentatore ?? '';
+    if (activeSlot && activeModule === 'nessuno') {
+      const slotData = (activeSlot.data || {}) as any;
+      const qNum = activeQuestion;
+      const note = slotData?.questions?.[qNum]?.notePresentatore ?? '';
       return {
-        box: 1,
+        box: activeBox,
         question: qNum,
-        label: `GIOCO 1 — Domanda ${qNum}`,
+        label: `BOX ${activeBox} (${activeTitle}) — Domanda ${qNum}`,
         note,
-        saveKey: { game: 'gioco1' as const, qNum }
+        saveKey: { slotIndex: activeBox - 1, moduleType: 'nessuno' as const, qNum }
       };
     }
 
-    // 2. Box 2: Classifica (Domande 1-6)
-    if (activeBox === 2 || currentSlideId.startsWith('box2_')) {
-      const qNum = currentSlideId.startsWith('box2_q')
-        ? parseInt(currentSlideId.replace('box2_q', ''), 10) || activeQuestion
-        : activeQuestion;
-      const note = setupState?.gioco2?.questions?.[qNum]?.notePresentatore ?? '';
+    if (activeSlot && activeModule === 'classifiche') {
+      const slotData = (activeSlot.data || {}) as any;
+      const qNum = activeQuestion;
+      const note = slotData?.questions?.[qNum]?.notePresentatore ?? '';
       return {
-        box: 2,
+        box: activeBox,
         question: qNum,
-        label: `GIOCO 2 — Domanda ${qNum}`,
+        label: `BOX ${activeBox} (${activeTitle}) — Domanda ${qNum}`,
         note,
-        saveKey: { game: 'gioco2' as const, qNum }
+        saveKey: { slotIndex: activeBox - 1, moduleType: 'classifiche' as const, qNum }
       };
     }
 
-    // 3. Box 3: Password (Manche 1-3)
-    if (isPasswordGame || activeBox === 3) {
+    if (isPasswordGame || (activeSlot && activeModule === 'password')) {
+      const slotData = (activeSlot?.data || setupState?.gioco3 || {}) as any;
       const mancheStored = localStorage.getItem('password_current_manche');
       const mancheIdx = mancheStored ? parseInt(mancheStored, 10) : (activeQuestion - 1);
       const mancheNum = Math.min(Math.max(mancheIdx + 1, 1), 3);
-      const note = setupState?.gioco3?.questions?.[mancheNum]?.notePresentatore ?? '';
+      const note = slotData?.questions?.[mancheNum]?.notePresentatore ?? '';
       return {
-        box: 3,
+        box: activeBox,
         question: mancheNum,
-        label: `GIOCO 3 — Manche ${mancheNum}`,
+        label: `BOX ${activeBox} (${activeTitle}) — Manche ${mancheNum}`,
         note,
-        saveKey: { game: 'gioco3' as const, qNum: mancheNum }
+        saveKey: { slotIndex: activeBox - 1, moduleType: 'password' as const, qNum: mancheNum }
       };
     }
 
-    // 4. Box 4: Frase Tempo
-    if (activeBox === 4 || currentSlideId.includes('frase')) {
+    if (activeSlot && activeModule === 'frase_tempo') {
+      const slotData = (activeSlot.data || {}) as any;
       const storedIdx = localStorage.getItem(`playstate_${currentSlideId}_index`) ||
                         localStorage.getItem('playstate_gioco_frase_tempo_index') ||
-                        localStorage.getItem('playstate_box4_index') || '0';
+                        localStorage.getItem(`playstate_box${activeBox}_index`) || '0';
       const phraseIdx = parseInt(storedIdx, 10) || 0;
-      const frasi = setupState?.gioco4?.frasi || [];
-      const note = frasi[phraseIdx]?.notePresentatore ?? setupState?.gioco4?.notePresentatore ?? '';
+      const frasi = slotData?.frasi || [];
+      const note = frasi[phraseIdx]?.notePresentatore ?? slotData?.notePresentatore ?? '';
       return {
-        box: 4,
+        box: activeBox,
         question: phraseIdx + 1,
-        label: `GIOCO 4 — Frase ${phraseIdx + 1}`,
+        label: `BOX ${activeBox} (${activeTitle}) — Frase ${phraseIdx + 1}`,
         note,
-        saveKey: { game: 'gioco4' as const, phraseIdx }
+        saveKey: { slotIndex: activeBox - 1, moduleType: 'frase_tempo' as const, phraseIdx }
+      };
+    }
+
+    if (activeSlot && activeModule === 'cruciverba') {
+      const slotData = (activeSlot.data || {}) as any;
+      const lvIdx = Math.max(0, activeQuestion - 1);
+      const note = slotData?.livelli?.[lvIdx]?.notePresentatore ?? '';
+      return {
+        box: activeBox,
+        question: activeQuestion,
+        label: `BOX ${activeBox} (${activeTitle}) — Livello ${activeQuestion}`,
+        note,
+        saveKey: { slotIndex: activeBox - 1, moduleType: 'cruciverba' as const, qNum: lvIdx }
+      };
+    }
+
+    if (activeSlot && activeModule === 'custom_quiz') {
+      const slotData = (activeSlot.data || {}) as any;
+      const qIdx = Math.max(0, activeQuestion - 1);
+      const note = slotData?.domande?.[qIdx]?.notePresentatore ?? '';
+      return {
+        box: activeBox,
+        question: activeQuestion,
+        label: `BOX ${activeBox} (${activeTitle}) — Domanda ${activeQuestion}`,
+        note,
+        saveKey: { slotIndex: activeBox - 1, moduleType: 'custom_quiz' as const, qNum: qIdx }
       };
     }
 
@@ -881,44 +910,41 @@ function IpadContent() {
     setIsEditingNote(false);
     if (!noteContext.saveKey || !setupState) return;
 
-    const newSetup = JSON.parse(JSON.stringify(setupState));
-    if (noteContext.saveKey.game === 'gioco1') {
-      if (!newSetup.gioco1) newSetup.gioco1 = { questions: {} };
-      if (!newSetup.gioco1.questions) newSetup.gioco1.questions = {};
-      if (!newSetup.gioco1.questions[noteContext.saveKey.qNum]) {
-        newSetup.gioco1.questions[noteContext.saveKey.qNum] = {};
-      }
-      newSetup.gioco1.questions[noteContext.saveKey.qNum].notePresentatore = noteText;
-    } else if (noteContext.saveKey.game === 'gioco2') {
-      if (!newSetup.gioco2) newSetup.gioco2 = { questions: {} };
-      if (!newSetup.gioco2.questions) newSetup.gioco2.questions = {};
-      if (!newSetup.gioco2.questions[noteContext.saveKey.qNum]) {
-        newSetup.gioco2.questions[noteContext.saveKey.qNum] = {};
-      }
-      newSetup.gioco2.questions[noteContext.saveKey.qNum].notePresentatore = noteText;
-    } else if (noteContext.saveKey.game === 'gioco3') {
-      if (!newSetup.gioco3) newSetup.gioco3 = { questions: {} };
-      if (!newSetup.gioco3.questions) newSetup.gioco3.questions = {};
-      if (!newSetup.gioco3.questions[noteContext.saveKey.qNum]) {
-        newSetup.gioco3.questions[noteContext.saveKey.qNum] = {};
-      }
-      newSetup.gioco3.questions[noteContext.saveKey.qNum].notePresentatore = noteText;
-    } else if (noteContext.saveKey.game === 'gioco4') {
-      if (!newSetup.gioco4) newSetup.gioco4 = { frasi: [] };
-      if (!newSetup.gioco4.frasi) newSetup.gioco4.frasi = [];
-      const pIdx = (noteContext.saveKey as any).phraseIdx;
-      if (newSetup.gioco4.frasi[pIdx]) {
-        if (typeof newSetup.gioco4.frasi[pIdx] === 'string') {
-          newSetup.gioco4.frasi[pIdx] = { testo: newSetup.gioco4.frasi[pIdx], notePresentatore: noteText };
+    const sk = noteContext.saveKey as any;
+    const cloned = JSON.parse(JSON.stringify(setupState));
+    const slots = resolveGameSlots(cloned);
+    const slot = slots[sk.slotIndex];
+    if (!slot) return;
+    const d = (slot.data || {}) as any;
+
+    if (sk.moduleType === 'nessuno' || sk.moduleType === 'classifiche' || sk.moduleType === 'password') {
+      if (!d.questions) d.questions = {};
+      if (!d.questions[sk.qNum]) d.questions[sk.qNum] = {};
+      d.questions[sk.qNum].notePresentatore = noteText;
+    } else if (sk.moduleType === 'frase_tempo') {
+      if (!d.frasi) d.frasi = [];
+      const pIdx = sk.phraseIdx;
+      if (d.frasi[pIdx]) {
+        if (typeof d.frasi[pIdx] === 'string') {
+          d.frasi[pIdx] = { testo: d.frasi[pIdx], notePresentatore: noteText };
         } else {
-          newSetup.gioco4.frasi[pIdx].notePresentatore = noteText;
+          d.frasi[pIdx].notePresentatore = noteText;
         }
+      }
+    } else if (sk.moduleType === 'cruciverba') {
+      if (Array.isArray(d.livelli) && d.livelli[sk.qNum]) {
+        d.livelli[sk.qNum].notePresentatore = noteText;
+      }
+    } else if (sk.moduleType === 'custom_quiz') {
+      if (Array.isArray(d.domande) && d.domande[sk.qNum]) {
+        d.domande[sk.qNum].notePresentatore = noteText;
       }
     }
 
-    setSetupState(newSetup);
+    const updated = applyGameSlotsToState(cloned, slots);
+    setSetupState(updated);
     try {
-      localStorage.setItem('imperio_quiz_setup_config_v1', JSON.stringify(newSetup));
+      localStorage.setItem('imperio_quiz_setup_config_v1', JSON.stringify(updated));
     } catch (e) {
       console.warn('Errore salvataggio localStorage iPad:', e);
     }

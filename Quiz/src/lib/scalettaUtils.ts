@@ -1,5 +1,6 @@
 import { assetUrl, idbBlobUrlCache } from './assetUrl';
 import { dataURItoBlob, getLargeFile } from './idbStore';
+import { resolveGameSlots, getModuleMeta } from './gameRegistry';
 import type { NadiaQuestionItem, QuizSetupState } from '../views/QuizSetupView';
 
 export type ScalettaSourceKind = 'fixed' | 'video' | 'audio' | 'estimate' | 'custom' | 'empty';
@@ -218,21 +219,25 @@ export async function probeAllSetupMediaDurations(
   registerAudio(state.box0?.audioSpiegazione || '/Audio/Spiegazioni/spiegazione_fasi_audio.mp3');
   registerAudio(state.box0?.introduzioneNadia?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_nadia.mp3');
 
-  // Box 1..5 explanation videos / audios
-  registerVideo(state.gioco1?.videoSpiegazione);
-  registerAudio(state.gioco1?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box1.mp3');
-
-  registerVideo(state.gioco2?.videoSpiegazione);
-  registerAudio(state.gioco2?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box2.mp3');
-
-  registerVideo(state.gioco3?.videoSpiegazione);
-  registerAudio(state.gioco3?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box3.mp3');
-
-  registerVideo(state.gioco4?.videoSpiegazione);
-  registerAudio(state.gioco4?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box4.mp3');
-
-  registerVideo(state.gioco5?.videoSpiegazione);
-  registerAudio(state.gioco5?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box5.mp3');
+  // Box 1..N explanation videos / audios (dinamici da gameSlots)
+  const defaultAudioByModule: Record<string, string> = {
+    nessuno: '/Audio/Spiegazioni/Spiegazione_box1.mp3',
+    classifiche: '/Audio/Spiegazioni/Spiegazione_box2.mp3',
+    password: '/Audio/Spiegazioni/Spiegazione_box3.mp3',
+    frase_tempo: '/Audio/Spiegazioni/Spiegazione_box4.mp3',
+    finale_squadre: '/Audio/Spiegazioni/Spiegazione_box5.mp3',
+  };
+  for (const slot of resolveGameSlots(state)) {
+    const d = (slot.data || {}) as any;
+    registerVideo(d.videoSpiegazione);
+    registerAudio(d.audioSpiegazione || defaultAudioByModule[slot.moduleType]);
+    if (slot.moduleType === 'custom_quiz' && Array.isArray(d.domande)) {
+      for (const q of d.domande) {
+        registerVideo(q?.mediaUrl);
+        registerAudio(q?.mediaUrl);
+      }
+    }
+  }
 
   const entries = Array.from(targets.entries());
   const results = await Promise.all(
@@ -597,134 +602,25 @@ export function buildScaletta(
     });
   }
 
-  // ==================== BOX 1 — IL MIO NOME È NESSUNO ====================
-  {
-    const b1Start = cursorSec;
-    const items: ScalettaItem[] = [];
-
-    const b1Spieg = resolveExplanationTiming(
-      state.gioco1?.videoSpiegazione,
-      state.gioco1?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box1.mp3',
-      25,
-      60
-    );
-    pushItem(items, {
-      id: 'box1_spiegazione',
-      boxNum: 1,
-      icon: '🗺️',
-      title: 'Mappa & Spiegazione Box 1',
-      subtitle: state.gioco1?.titolo || 'Il mio nome è nessuno',
-      durationSec: b1Spieg.durationSec,
-      sourceKind: b1Spieg.sourceKind,
-      sourceLabel: b1Spieg.sourceLabel,
-    });
-
-    const q1Keys = Object.keys(state.gioco1?.questions || {})
-      .map(Number)
-      .filter((n) => !Number.isNaN(n) && n >= 1)
-      .sort((a, b) => a - b);
-    const activeKeys = q1Keys.length > 0 ? q1Keys : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-
-    for (const qNum of activeKeys) {
-      const q = state.gioco1?.questions?.[qNum];
-      const isMusic = !q || q.tipo === 'canzone';
-      const titleDetail = isMusic
-        ? q?.canzone?.titolo || 'Canzone'
-        : q?.immagine?.soluzione || 'Immagine';
-      pushItem(items, {
-        id: `box1_q${qNum}`,
-        boxNum: 1,
-        icon: isMusic ? '🎵' : '🖼️',
-        title: `Domanda ${qNum} (${isMusic ? 'Musicale' : 'Immagine'})`,
-        subtitle: titleDetail,
-        durationSec: isMusic ? 120 : 105,
-        sourceKind: 'estimate',
-        sourceLabel: isMusic ? 'Stima canzone (2:00)' : 'Stima immagine (1:45)',
-      });
-      appendNadiaForSlot(items, 1, qNum);
-    }
-    appendRemainingNadiaForBox(items, 1);
-
-    sections.push({
-      id: 'section_box1',
-      boxNum: 1,
-      title: `BOX 1 — ${state.gioco1?.titolo || 'Il mio nome è nessuno'}`,
-      subtitle: `${state.box0?.fase1Titolo || 'Fase 1'} • ${activeKeys.length} domande`,
-      accentClass: 'border-[#d24726]/40 bg-[#d24726]/5',
-      badgeText: 'Fase 1',
-      startSec: b1Start,
-      endSec: cursorSec,
-      durationSec: cursorSec - b1Start,
-      items,
-    });
-  }
-
-  // ==================== BOX 2 — CLASSIFICHE ====================
-  {
-    const b2Start = cursorSec;
-    const items: ScalettaItem[] = [];
-
-    const b2Spieg = resolveExplanationTiming(
-      state.gioco2?.videoSpiegazione,
-      state.gioco2?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box2.mp3',
-      25,
-      60
-    );
-    pushItem(items, {
-      id: 'box2_spiegazione',
-      boxNum: 2,
-      icon: '🗺️',
-      title: 'Mappa & Spiegazione Box 2',
-      subtitle: state.gioco2?.titolo || 'Classifiche',
-      durationSec: b2Spieg.durationSec,
-      sourceKind: b2Spieg.sourceKind,
-      sourceLabel: b2Spieg.sourceLabel,
-    });
-
-    const q2Keys = Object.keys(state.gioco2?.questions || {})
-      .map(Number)
-      .filter((n) => !Number.isNaN(n) && n >= 1)
-      .sort((a, b) => a - b);
-    const activeKeys = q2Keys.length > 0 ? q2Keys : [1, 2, 3, 4, 5, 6];
-
-    for (const qNum of activeKeys) {
-      const q = state.gioco2?.questions?.[qNum];
-      const isMusic = !q || q.tipo === 'canzone';
-      const detail = isMusic
-        ? q?.canzone?.titolo || q?.canzone?.domanda || 'Classifica Musicale'
-        : q?.immagine?.soluzioneTesto || q?.immagine?.domanda || 'Classifica Immagine';
-      pushItem(items, {
-        id: `box2_q${qNum}`,
-        boxNum: 2,
-        icon: isMusic ? '🎼' : '📊',
-        title: `Domanda ${qNum} (${isMusic ? 'Class. Musicale' : 'Class. Immagine'})`,
-        subtitle: detail,
-        durationSec: 150,
-        sourceKind: 'estimate',
-        sourceLabel: isMusic ? 'Stima 7 strumenti (2:30)' : 'Stima 10 indizi (2:30)',
-      });
-      appendNadiaForSlot(items, 2, qNum);
-    }
-    appendRemainingNadiaForBox(items, 2);
-
-    sections.push({
-      id: 'section_box2',
-      boxNum: 2,
-      title: `BOX 2 — ${state.gioco2?.titolo || 'Classifiche'}`,
-      subtitle: `${state.box0?.fase1Titolo || 'Fase 1'} • ${activeKeys.length} domande`,
-      accentClass: 'border-purple-500/40 bg-purple-950/15',
-      badgeText: 'Fase 1',
-      startSec: b2Start,
-      endSec: cursorSec,
-      durationSec: cursorSec - b2Start,
-      items,
-    });
-  }
-
-  // ==================== PAUSA INTERMEDIA OPZIONALE ====================
+  // ==================== BOX 1..N DINAMICI (REGISTRO MODULARE) ====================
+  const resolvedSlots = resolveGameSlots(state);
   const breakMinutes = Math.max(0, Math.round(options.breakMinutes || 0));
   const pausaNoteTrimmed = (options.pausaNote || '').trim();
-  if (breakMinutes > 0) {
+
+  // Posizione della pausa intermedia: prima del primo slot di Fase 2 (in IMPERIO VIII cade esattamente tra Box 2 e Box 3)
+  let breakBeforeSlotIdx = -1;
+  if (breakMinutes > 0 && resolvedSlots.length > 0) {
+    const firstPhase2Idx = resolvedSlots.findIndex((s) => s.phase === 2);
+    if (firstPhase2Idx > 0) {
+      breakBeforeSlotIdx = firstPhase2Idx;
+    } else if (resolvedSlots.length >= 2) {
+      breakBeforeSlotIdx = Math.ceil(resolvedSlots.length / 2);
+    } else {
+      breakBeforeSlotIdx = resolvedSlots.length;
+    }
+  }
+
+  const pushBreakSection = () => {
     const pStart = cursorSec;
     const pItems: ScalettaItem[] = [];
     pushItem(pItems, {
@@ -750,193 +646,429 @@ export function buildScaletta(
       durationSec: cursorSec - pStart,
       items: pItems,
     });
-  }
+  };
 
-  // ==================== BOX 3 — PASSWORD SQUADRE & BUSSOLOTTI ====================
-  {
-    const b3Start = cursorSec;
-    const items: ScalettaItem[] = [];
+  const phaseTitleFor = (phase: 1 | 2 | 3) => {
+    if (phase === 1) return state.box0?.fase1Titolo || 'Fase 1';
+    if (phase === 2) return state.box0?.fase2Titolo || 'Fase 2';
+    return state.box0?.fase3Titolo || 'Fase Finale';
+  };
+  const phaseBadgeFor = (phase: 1 | 2 | 3) => {
+    if (phase === 1) return 'Fase 1';
+    if (phase === 2) return 'Fase 2';
+    return 'Finale';
+  };
+  const accentForModule: Record<string, string> = {
+    nessuno: 'border-[#d24726]/40 bg-[#d24726]/5',
+    classifiche: 'border-purple-500/40 bg-purple-950/15',
+    password: 'border-pink-500/40 bg-pink-950/15',
+    frase_tempo: 'border-cyan-500/40 bg-cyan-950/15',
+    finale_squadre: 'border-sky-500/40 bg-sky-950/15',
+    cruciverba: 'border-teal-500/40 bg-teal-950/15',
+    custom_quiz: 'border-amber-500/40 bg-amber-950/15',
+  };
 
-    const b3Spieg = resolveExplanationTiming(
-      state.gioco3?.videoSpiegazione,
-      state.gioco3?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box3.mp3',
-      30,
-      60
-    );
-    pushItem(items, {
-      id: 'box3_spiegazione',
-      boxNum: 3,
-      icon: '🗺️',
-      title: 'Mappa & Spiegazione Box 3',
-      subtitle: state.gioco3?.titolo || 'Password Squadre & Bussolotti',
-      durationSec: b3Spieg.durationSec,
-      sourceKind: b3Spieg.sourceKind,
-      sourceLabel: b3Spieg.sourceLabel,
-    });
-
-    const q3Keys = [1, 2, 3];
-    for (const mancheNum of q3Keys) {
-      const q = state.gioco3?.questions?.[mancheNum];
-      const themeHint = q?.parolaBomba ? `Bomba: ${q.parolaBomba}` : 'Parole + Bussolotti';
-      pushItem(items, {
-        id: `box3_m${mancheNum}`,
-        boxNum: 3,
-        icon: '🔑',
-        title: `Manche ${mancheNum} (Griglia + Bussolotti)`,
-        subtitle: themeHint,
-        durationSec: 360,
-        sourceKind: 'estimate',
-        sourceLabel: 'Stima manche + bussolotti (6:00)',
-      });
-      appendNadiaForSlot(items, 3, mancheNum);
+  resolvedSlots.forEach((slot, slotIdx) => {
+    if (breakBeforeSlotIdx === slotIdx) {
+      pushBreakSection();
     }
-    appendRemainingNadiaForBox(items, 3);
 
-    sections.push({
-      id: 'section_box3',
-      boxNum: 3,
-      title: `BOX 3 — ${state.gioco3?.titolo || 'Password & Bussolotti'}`,
-      subtitle: `${state.box0?.fase2Titolo || 'Fase 2'} • 3 manches`,
-      accentClass: 'border-pink-500/40 bg-pink-950/15',
-      badgeText: 'Fase 2',
-      startSec: b3Start,
-      endSec: cursorSec,
-      durationSec: cursorSec - b3Start,
-      items,
-    });
-  }
-
-  // ==================== BOX 4 — FRASE TEMPO ====================
-  {
-    const b4Start = cursorSec;
+    const boxNum = slotIdx + 1;
+    const meta = getModuleMeta(slot.moduleType);
+    const slotData = (slot.data || {}) as any;
+    const slotTitle = slot.titolo || slotData.titolo || meta.name;
+    const phase = slot.phase || meta.defaultPhase;
+    const boxStart = cursorSec;
     const items: ScalettaItem[] = [];
 
-    const b4Spieg = resolveExplanationTiming(
-      state.gioco4?.videoSpiegazione,
-      state.gioco4?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box4.mp3',
-      25,
-      60
-    );
-    pushItem(items, {
-      id: 'box4_spiegazione',
-      boxNum: 4,
-      icon: '🗺️',
-      title: 'Mappa & Spiegazione Box 4',
-      subtitle: state.gioco4?.titolo || 'Frase Tempo',
-      durationSec: b4Spieg.durationSec,
-      sourceKind: b4Spieg.sourceKind,
-      sourceLabel: b4Spieg.sourceLabel,
-    });
-
-    const frasi = state.gioco4?.frasi || [];
-    const frasiCount = Math.max(1, frasi.length);
-    for (let i = 0; i < frasiCount; i++) {
-      const f = frasi[i] as any;
-      const testo = typeof f === 'string' ? f : f?.testo || `Frase ${i + 1}`;
-      const bonus = typeof f === 'object' && f?.bonus ? ` • Bonus: ${f.bonus}` : '';
+    if (slot.moduleType === 'nessuno') {
+      const spieg = resolveExplanationTiming(
+        slotData.videoSpiegazione,
+        slotData.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box1.mp3',
+        25,
+        60
+      );
       pushItem(items, {
-        id: `box4_q${i + 1}`,
-        boxNum: 4,
-        icon: '⏱️',
-        title: `Frase ${i + 1}`,
-        subtitle: `${testo.slice(0, 48)}${testo.length > 48 ? '…' : ''}${bonus}`,
-        durationSec: 75,
-        sourceKind: 'estimate',
-        sourceLabel: 'Stima timer 30s + conferma (1:15)',
+        id: `box${boxNum}_spiegazione`,
+        boxNum,
+        icon: '🗺️',
+        title: `Mappa & Spiegazione Box ${boxNum}`,
+        subtitle: slotTitle,
+        durationSec: spieg.durationSec,
+        sourceKind: spieg.sourceKind,
+        sourceLabel: spieg.sourceLabel,
       });
-      appendNadiaForSlot(items, 4, i + 1);
+
+      const qKeys = Object.keys(slotData.questions || {})
+        .map(Number)
+        .filter((n) => !Number.isNaN(n) && n >= 1)
+        .sort((a, b) => a - b);
+      const activeKeys = qKeys.length > 0 ? qKeys : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+      for (const qNum of activeKeys) {
+        const q = slotData.questions?.[qNum];
+        const isMusic = !q || q.tipo === 'canzone';
+        const titleDetail = isMusic
+          ? q?.canzone?.titolo || 'Canzone'
+          : q?.immagine?.soluzione || 'Immagine';
+        pushItem(items, {
+          id: `box${boxNum}_q${qNum}`,
+          boxNum,
+          icon: isMusic ? '🎵' : '🖼️',
+          title: `Domanda ${qNum} (${isMusic ? 'Musicale' : 'Immagine'})`,
+          subtitle: titleDetail,
+          durationSec: isMusic ? 120 : 105,
+          sourceKind: 'estimate',
+          sourceLabel: isMusic ? 'Stima canzone (2:00)' : 'Stima immagine (1:45)',
+        });
+        appendNadiaForSlot(items, boxNum, qNum);
+      }
+      appendRemainingNadiaForBox(items, boxNum);
+
+      sections.push({
+        id: `section_box${boxNum}`,
+        boxNum,
+        title: `BOX ${boxNum} — ${slotTitle}`,
+        subtitle: `${phaseTitleFor(phase)} • ${activeKeys.length} domande`,
+        accentClass: accentForModule.nessuno,
+        badgeText: phaseBadgeFor(phase),
+        startSec: boxStart,
+        endSec: cursorSec,
+        durationSec: cursorSec - boxStart,
+        items,
+      });
+    } else if (slot.moduleType === 'classifiche') {
+      const spieg = resolveExplanationTiming(
+        slotData.videoSpiegazione,
+        slotData.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box2.mp3',
+        25,
+        60
+      );
+      pushItem(items, {
+        id: `box${boxNum}_spiegazione`,
+        boxNum,
+        icon: '🗺️',
+        title: `Mappa & Spiegazione Box ${boxNum}`,
+        subtitle: slotTitle,
+        durationSec: spieg.durationSec,
+        sourceKind: spieg.sourceKind,
+        sourceLabel: spieg.sourceLabel,
+      });
+
+      const qKeys = Object.keys(slotData.questions || {})
+        .map(Number)
+        .filter((n) => !Number.isNaN(n) && n >= 1)
+        .sort((a, b) => a - b);
+      const activeKeys = qKeys.length > 0 ? qKeys : [1, 2, 3, 4, 5, 6];
+
+      for (const qNum of activeKeys) {
+        const q = slotData.questions?.[qNum];
+        const isMusic = !q || q.tipo === 'canzone';
+        const detail = isMusic
+          ? q?.canzone?.titolo || q?.canzone?.domanda || 'Classifica Musicale'
+          : q?.immagine?.soluzioneTesto || q?.immagine?.domanda || 'Classifica Immagine';
+        pushItem(items, {
+          id: `box${boxNum}_q${qNum}`,
+          boxNum,
+          icon: isMusic ? '🎼' : '📊',
+          title: `Domanda ${qNum} (${isMusic ? 'Class. Musicale' : 'Class. Immagine'})`,
+          subtitle: detail,
+          durationSec: 150,
+          sourceKind: 'estimate',
+          sourceLabel: isMusic ? 'Stima 7 strumenti (2:30)' : 'Stima 10 indizi (2:30)',
+        });
+        appendNadiaForSlot(items, boxNum, qNum);
+      }
+      appendRemainingNadiaForBox(items, boxNum);
+
+      sections.push({
+        id: `section_box${boxNum}`,
+        boxNum,
+        title: `BOX ${boxNum} — ${slotTitle}`,
+        subtitle: `${phaseTitleFor(phase)} • ${activeKeys.length} domande`,
+        accentClass: accentForModule.classifiche,
+        badgeText: phaseBadgeFor(phase),
+        startSec: boxStart,
+        endSec: cursorSec,
+        durationSec: cursorSec - boxStart,
+        items,
+      });
+    } else if (slot.moduleType === 'password') {
+      const spieg = resolveExplanationTiming(
+        slotData.videoSpiegazione,
+        slotData.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box3.mp3',
+        30,
+        60
+      );
+      pushItem(items, {
+        id: `box${boxNum}_spiegazione`,
+        boxNum,
+        icon: '🗺️',
+        title: `Mappa & Spiegazione Box ${boxNum}`,
+        subtitle: slotTitle,
+        durationSec: spieg.durationSec,
+        sourceKind: spieg.sourceKind,
+        sourceLabel: spieg.sourceLabel,
+      });
+
+      for (const mancheNum of [1, 2, 3]) {
+        const q = slotData.questions?.[mancheNum];
+        const themeHint = q?.parolaBomba ? `Bomba: ${q.parolaBomba}` : 'Parole + Bussolotti';
+        pushItem(items, {
+          id: `box${boxNum}_m${mancheNum}`,
+          boxNum,
+          icon: '🔑',
+          title: `Manche ${mancheNum} (Griglia + Bussolotti)`,
+          subtitle: themeHint,
+          durationSec: 360,
+          sourceKind: 'estimate',
+          sourceLabel: 'Stima manche + bussolotti (6:00)',
+        });
+        appendNadiaForSlot(items, boxNum, mancheNum);
+      }
+      appendRemainingNadiaForBox(items, boxNum);
+
+      sections.push({
+        id: `section_box${boxNum}`,
+        boxNum,
+        title: `BOX ${boxNum} — ${slotTitle}`,
+        subtitle: `${phaseTitleFor(phase)} • 3 manches`,
+        accentClass: accentForModule.password,
+        badgeText: phaseBadgeFor(phase),
+        startSec: boxStart,
+        endSec: cursorSec,
+        durationSec: cursorSec - boxStart,
+        items,
+      });
+    } else if (slot.moduleType === 'frase_tempo') {
+      const spieg = resolveExplanationTiming(
+        slotData.videoSpiegazione,
+        slotData.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box4.mp3',
+        25,
+        60
+      );
+      pushItem(items, {
+        id: `box${boxNum}_spiegazione`,
+        boxNum,
+        icon: '🗺️',
+        title: `Mappa & Spiegazione Box ${boxNum}`,
+        subtitle: slotTitle,
+        durationSec: spieg.durationSec,
+        sourceKind: spieg.sourceKind,
+        sourceLabel: spieg.sourceLabel,
+      });
+
+      const frasi = slotData.frasi || [];
+      const frasiCount = Math.max(1, frasi.length);
+      for (let i = 0; i < frasiCount; i++) {
+        const f = frasi[i] as any;
+        const testo = typeof f === 'string' ? f : f?.testo || `Frase ${i + 1}`;
+        const bonus = typeof f === 'object' && f?.bonus ? ` • Bonus: ${f.bonus}` : '';
+        pushItem(items, {
+          id: `box${boxNum}_q${i + 1}`,
+          boxNum,
+          icon: '⏱️',
+          title: `Frase ${i + 1}`,
+          subtitle: `${testo.slice(0, 48)}${testo.length > 48 ? '…' : ''}${bonus}`,
+          durationSec: 75,
+          sourceKind: 'estimate',
+          sourceLabel: 'Stima timer 30s + conferma (1:15)',
+        });
+        appendNadiaForSlot(items, boxNum, i + 1);
+      }
+      appendRemainingNadiaForBox(items, boxNum);
+
+      sections.push({
+        id: `section_box${boxNum}`,
+        boxNum,
+        title: `BOX ${boxNum} — ${slotTitle}`,
+        subtitle: `${phaseTitleFor(phase)} • ${frasiCount} frasi`,
+        accentClass: accentForModule.frase_tempo,
+        badgeText: phaseBadgeFor(phase),
+        startSec: boxStart,
+        endSec: cursorSec,
+        durationSec: cursorSec - boxStart,
+        items,
+      });
+    } else if (slot.moduleType === 'finale_squadre') {
+      const spieg = resolveExplanationTiming(
+        slotData.videoSpiegazione,
+        slotData.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box5.mp3',
+        45,
+        120
+      );
+      pushItem(items, {
+        id: `box${boxNum}_spiegazione`,
+        boxNum,
+        icon: '🗺️',
+        title: 'Mappa & Spiegazione Finale',
+        subtitle: 'Regole omini, dado, bonus Arco/Scudo/Switch',
+        durationSec: spieg.durationSec,
+        sourceKind: spieg.sourceKind,
+        sourceLabel: spieg.sourceLabel,
+      });
+
+      const numDomandeFinale = Math.max(
+        1,
+        slotData.domande?.length || slotData.numeroDomande || 15
+      );
+      pushItem(items, {
+        id: `box${boxNum}_domande_finale`,
+        boxNum,
+        icon: '⚔️',
+        title: `Scontro Finale (${numDomandeFinale} domande + dadi & bonus)`,
+        subtitle: `~1:15 a domanda tra lettura, prenotazione, tiro dado e uso bonus`,
+        durationSec: numDomandeFinale * 75,
+        sourceKind: 'estimate',
+        sourceLabel: `Stima ${numDomandeFinale} × 1:15`,
+      });
+      appendRemainingNadiaForBox(items, boxNum);
+
+      pushItem(items, {
+        id: `box${boxNum}_premiazione`,
+        boxNum,
+        icon: '🏆',
+        title: 'Classifica Finale & Premiazione Coppa',
+        subtitle: 'Proclamazione squadra vincitrice e saluti finali',
+        durationSec: 180,
+        sourceKind: 'estimate',
+        sourceLabel: 'Stima premiazione (3:00)',
+      });
+
+      pushItem(items, {
+        id: `box${boxNum}_titoli_coda`,
+        boxNum,
+        icon: '🎬',
+        title: 'Titoli di Coda',
+        subtitle:
+          slotData.titoliDiCoda?.modalita === 'video'
+            ? 'Video titoli di coda personalizzato'
+            : 'Titoli di coda automatici dal Setup',
+        durationSec: 60,
+        sourceKind: 'estimate',
+        sourceLabel: 'Stima titoli di coda (1:00)',
+      });
+
+      sections.push({
+        id: `section_box${boxNum}`,
+        boxNum,
+        title: `BOX ${boxNum} — ${slotTitle}`,
+        subtitle: `${phaseTitleFor(phase)} • ${numDomandeFinale} domande + premiazione`,
+        accentClass: accentForModule.finale_squadre,
+        badgeText: phaseBadgeFor(phase),
+        startSec: boxStart,
+        endSec: cursorSec,
+        durationSec: cursorSec - boxStart,
+        items,
+      });
+    } else if (slot.moduleType === 'cruciverba') {
+      const spieg = resolveExplanationTiming(
+        slotData.videoSpiegazione,
+        slotData.audioSpiegazione,
+        20,
+        45
+      );
+      pushItem(items, {
+        id: `box${boxNum}_spiegazione`,
+        boxNum,
+        icon: '🗺️',
+        title: `Mappa & Spiegazione Box ${boxNum}`,
+        subtitle: slotTitle,
+        durationSec: spieg.durationSec,
+        sourceKind: spieg.sourceKind,
+        sourceLabel: spieg.sourceLabel,
+      });
+
+      const livelli = Array.isArray(slotData.livelli) ? slotData.livelli : [];
+      const count = Math.max(1, livelli.length);
+      for (let i = 0; i < count; i++) {
+        const lv = livelli[i];
+        const wordsCount = Array.isArray(lv?.parole)
+          ? lv.parole.filter((entry: any) => (typeof entry === 'string' ? entry : entry?.parola)?.trim()).length
+          : 0;
+        pushItem(items, {
+          id: `box${boxNum}_q${i + 1}`,
+          boxNum,
+          icon: '🧩',
+          title: `Cruciverba Livello ${i + 1}`,
+          subtitle: lv?.tema ? `${lv.tema} (${wordsCount} parole)` : `${wordsCount} parole`,
+          durationSec: 180,
+          sourceKind: 'estimate',
+          sourceLabel: 'Stima cruciverba (3:00)',
+        });
+        appendNadiaForSlot(items, boxNum, i + 1);
+      }
+      appendRemainingNadiaForBox(items, boxNum);
+
+      sections.push({
+        id: `section_box${boxNum}`,
+        boxNum,
+        title: `BOX ${boxNum} — ${slotTitle}`,
+        subtitle: `${phaseTitleFor(phase)} • ${count} ${count === 1 ? 'livello' : 'livelli'}`,
+        accentClass: accentForModule.cruciverba,
+        badgeText: phaseBadgeFor(phase),
+        startSec: boxStart,
+        endSec: cursorSec,
+        durationSec: cursorSec - boxStart,
+        items,
+      });
+    } else if (slot.moduleType === 'custom_quiz') {
+      const spieg = resolveExplanationTiming(
+        slotData.videoSpiegazione,
+        slotData.audioSpiegazione,
+        20,
+        45
+      );
+      pushItem(items, {
+        id: `box${boxNum}_spiegazione`,
+        boxNum,
+        icon: '🗺️',
+        title: `Mappa & Spiegazione Box ${boxNum}`,
+        subtitle: slotTitle,
+        durationSec: spieg.durationSec,
+        sourceKind: spieg.sourceKind,
+        sourceLabel: spieg.sourceLabel,
+      });
+
+      const domande = Array.isArray(slotData.domande) ? slotData.domande : [];
+      const count = Math.max(1, domande.length);
+      for (let i = 0; i < count; i++) {
+        const q = domande[i];
+        const kindLabel = q?.modalita === 'open' ? 'Aperta' : 'Scelta multipla';
+        const qText = (q?.domanda || `Domanda ${i + 1}`).trim();
+        const mediaDur = q?.mediaUrl && mediaDurations[q.mediaUrl] ? mediaDurations[q.mediaUrl] : 0;
+        const estSec = Math.max(90, (q?.timerSecondi || 0) + mediaDur + 45);
+        pushItem(items, {
+          id: `box${boxNum}_q${i + 1}`,
+          boxNum,
+          icon: '🎯',
+          title: `Domanda ${i + 1} (${kindLabel})`,
+          subtitle: qText.slice(0, 64) + (qText.length > 64 ? '…' : ''),
+          durationSec: estSec,
+          sourceKind: 'estimate',
+          sourceLabel: `Stima domanda (${formatDurationClock(estSec)})`,
+        });
+        appendNadiaForSlot(items, boxNum, i + 1);
+      }
+      appendRemainingNadiaForBox(items, boxNum);
+
+      sections.push({
+        id: `section_box${boxNum}`,
+        boxNum,
+        title: `BOX ${boxNum} — ${slotTitle}`,
+        subtitle: `${phaseTitleFor(phase)} • ${count} ${count === 1 ? 'domanda' : 'domande'}`,
+        accentClass: accentForModule.custom_quiz,
+        badgeText: phaseBadgeFor(phase),
+        startSec: boxStart,
+        endSec: cursorSec,
+        durationSec: cursorSec - boxStart,
+        items,
+      });
     }
-    appendRemainingNadiaForBox(items, 4);
+  });
 
-    sections.push({
-      id: 'section_box4',
-      boxNum: 4,
-      title: `BOX 4 — ${state.gioco4?.titolo || 'Frase Tempo'}`,
-      subtitle: `${state.box0?.fase2Titolo || 'Fase 2'} • ${frasiCount} frasi`,
-      accentClass: 'border-cyan-500/40 bg-cyan-950/15',
-      badgeText: 'Fase 2',
-      startSec: b4Start,
-      endSec: cursorSec,
-      durationSec: cursorSec - b4Start,
-      items,
-    });
-  }
-
-  // ==================== BOX 5 — FINALE A SQUADRE (TERMOPILI) ====================
-  {
-    const b5Start = cursorSec;
-    const items: ScalettaItem[] = [];
-
-    const b5Spieg = resolveExplanationTiming(
-      state.gioco5?.videoSpiegazione,
-      state.gioco5?.audioSpiegazione || '/Audio/Spiegazioni/Spiegazione_box5.mp3',
-      45,
-      120
-    );
-    pushItem(items, {
-      id: 'box5_spiegazione',
-      boxNum: 5,
-      icon: '🗺️',
-      title: 'Mappa & Spiegazione Finale',
-      subtitle: 'Regole omini, dado, bonus Arco/Scudo/Switch',
-      durationSec: b5Spieg.durationSec,
-      sourceKind: b5Spieg.sourceKind,
-      sourceLabel: b5Spieg.sourceLabel,
-    });
-
-    const numDomandeFinale = Math.max(
-      1,
-      state.gioco5?.domande?.length || state.gioco5?.numeroDomande || 15
-    );
-    pushItem(items, {
-      id: 'box5_domande_finale',
-      boxNum: 5,
-      icon: '⚔️',
-      title: `Scontro Finale (${numDomandeFinale} domande + dadi & bonus)`,
-      subtitle: `~1:15 a domanda tra lettura, prenotazione, tiro dado e uso bonus`,
-      durationSec: numDomandeFinale * 75,
-      sourceKind: 'estimate',
-      sourceLabel: `Stima ${numDomandeFinale} × 1:15`,
-    });
-    appendRemainingNadiaForBox(items, 5);
-
-    pushItem(items, {
-      id: 'box5_premiazione',
-      boxNum: 5,
-      icon: '🏆',
-      title: 'Classifica Finale & Premiazione Coppa',
-      subtitle: 'Proclamazione squadra vincitrice e saluti finali',
-      durationSec: 180,
-      sourceKind: 'estimate',
-      sourceLabel: 'Stima premiazione (3:00)',
-    });
-
-    pushItem(items, {
-      id: 'box5_titoli_coda',
-      boxNum: 5,
-      icon: '🎬',
-      title: 'Titoli di Coda',
-      subtitle:
-        state.gioco5?.titoliDiCoda?.modalita === 'video'
-          ? 'Video titoli di coda personalizzato'
-          : 'Titoli di coda automatici dal Setup',
-      durationSec: 60,
-      sourceKind: 'estimate',
-      sourceLabel: 'Stima titoli di coda (1:00)',
-    });
-
-    sections.push({
-      id: 'section_box5',
-      boxNum: 5,
-      title: `BOX 5 — ${state.gioco5?.titolo || 'Finale a Squadre (Termopili)'}`,
-      subtitle: `${state.box0?.fase3Titolo || 'Fase Finale'} • ${numDomandeFinale} domande + premiazione`,
-      accentClass: 'border-sky-500/40 bg-sky-950/15',
-      badgeText: 'Finale',
-      startSec: b5Start,
-      endSec: cursorSec,
-      durationSec: cursorSec - b5Start,
-      items,
-    });
+  if (breakBeforeSlotIdx === resolvedSlots.length && breakMinutes > 0) {
+    pushBreakSection();
   }
 
   return {
@@ -1129,24 +1261,20 @@ export function resolveCurrentScalettaItemId(params: {
     if (hasId(spId)) return spId;
   }
 
-  if (activeBox === 1 || activeBox === 2 || activeBox === 4) {
-    const qId = `box${activeBox}_q${activeQuestion}`;
-    if (hasId(qId)) return qId;
-  }
+  const qId = `box${activeBox}_q${activeQuestion}`;
+  if (hasId(qId)) return qId;
 
-  if (activeBox === 3) {
-    const mId = `box3_m${activeQuestion}`;
-    if (hasId(mId)) return mId;
-  }
+  const mId = `box${activeBox}_m${activeQuestion}`;
+  if (hasId(mId)) return mId;
 
-  if (activeBox === 5) {
-    if (activeQuestion === 2 && hasId('box5_titoli_coda')) {
-      return 'box5_titoli_coda';
-    }
-    if (activeQuestion === 1 && hasId('box5_domande_finale')) {
-      return 'box5_domande_finale';
-    }
-    if (hasId('box5_spiegazione')) return 'box5_spiegazione';
+  if (activeQuestion === 2 && hasId(`box${activeBox}_titoli_coda`)) {
+    return `box${activeBox}_titoli_coda`;
+  }
+  if (activeQuestion === 1 && hasId(`box${activeBox}_domande_finale`)) {
+    return `box${activeBox}_domande_finale`;
+  }
+  if (hasId(`box${activeBox}_spiegazione`)) {
+    return `box${activeBox}_spiegazione`;
   }
 
   const section = scaletta.sections.find((s) => s.boxNum === activeBox);

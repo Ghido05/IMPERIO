@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, session, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const express = require('express');
@@ -7,6 +7,7 @@ const { WebSocketServer } = require('ws');
 const os = require('os');
 const net = require('net');
 const { ObsController } = require('./obsController.cjs');
+const { createEditionsManager } = require('./editionsManager.cjs');
 
 // Disable autoplay gesture requirements and prevent Chromium from freezing video/animations
 // when gamesWindow is behind other windows (essential for OBS window capture on macOS)
@@ -20,7 +21,80 @@ let gamesWindow;
 let scoresWindow;
 let broadcastWindow = null;
 let obsController = null;
+let editionsManager = null;
 let activePort = 3001;
+
+function resolveEditionsRootDir() {
+  if (!app.isPackaged) {
+    return path.resolve(__dirname, '../../Edizioni');
+  }
+  const siblingDir = path.resolve(process.resourcesPath, '../../../Edizioni');
+  if (fs.existsSync(siblingDir)) {
+    return siblingDir;
+  }
+  return path.join(app.getPath('userData'), 'Edizioni');
+}
+
+function getEditionsManager() {
+  if (!editionsManager) {
+    editionsManager = createEditionsManager({
+      editionsRootDir: resolveEditionsRootDir(),
+      publicDir: path.join(__dirname, '../public'),
+      legacyConfigPath: path.join(__dirname, '../src/data/quiz_setup_config.json'),
+      userDataConfigPath: path.join(app.getPath('userData'), 'quiz_setup_config.json'),
+    });
+  }
+  return editionsManager;
+}
+
+function broadcastSetupToAllClients(setupConfig) {
+  if (!setupConfig) return;
+  latestSetupConfig = setupConfig;
+  latestNadiaSetup = setupConfig?.nadia || null;
+  latestMaxSetup = setupConfig?.max || null;
+  try {
+    latestLocalStorage['imperio_quiz_setup_config_v1'] = JSON.stringify(setupConfig);
+  } catch {}
+
+  const teamNames = Array.isArray(setupConfig?.punteggi?.nomiSquadre)
+    ? setupConfig.punteggi.nomiSquadre
+    : undefined;
+  if (teamNames && teamNames.length === 3) {
+    try {
+      latestLocalStorage['playstate_team_names'] = JSON.stringify(teamNames);
+    } catch {}
+  }
+
+  const statePayload = {
+    setupStateUpdate: setupConfig,
+    nadiaSetup: latestNadiaSetup,
+    maxSetup: latestMaxSetup,
+    teamNames,
+  };
+
+  for (const win of [presenterWindow, gamesWindow, scoresWindow, broadcastWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('state-update', statePayload);
+    }
+  }
+
+  const wsMessage = JSON.stringify({
+    type: 'state-update',
+    data: {
+      slides: latestSlides,
+      activeSlideId: latestActiveSlideId,
+      activeSlide: latestActiveSlide,
+      setupStateUpdate: setupConfig,
+      nadiaSetup: latestNadiaSetup,
+      maxSetup: latestMaxSetup,
+    },
+  });
+  for (const client of clients) {
+    if (client.readyState === 1) {
+      client.send(wsMessage);
+    }
+  }
+}
 
 function createWindows() {
   const commonWebPreferences = {
@@ -227,7 +301,21 @@ ipcMain.handle('dialog:saveFile', async (event, data) => {
   return { success: false, canceled: true };
 });
 
+ipcMain.on('get-local-media-base-url', (event) => {
+  event.returnValue = `http://127.0.0.1:${activePort}`;
+});
+
 ipcMain.handle('read-setup-file', async () => {
+  try {
+    const mgr = getEditionsManager();
+    const active = mgr.getActiveEdition();
+    if (active?.config) {
+      return active.config;
+    }
+  } catch (e) {
+    console.error('Errore lettura edizione attiva:', e);
+  }
+
   const devPath = path.join(__dirname, '../src/data/quiz_setup_config.json');
   const prodPath = path.join(app.getPath('userData'), 'quiz_setup_config.json');
   
@@ -249,6 +337,26 @@ ipcMain.handle('read-setup-file', async () => {
 });
 
 ipcMain.handle('write-setup-file', async (event, data) => {
+  try {
+    const mgr = getEditionsManager();
+    const saveRes = mgr.saveActiveEditionConfig(data);
+    if (saveRes.locked) {
+      return saveRes;
+    }
+    if (saveRes.success) {
+      if (data) {
+        latestSetupConfig = data;
+        try {
+          latestLocalStorage['imperio_quiz_setup_config_v1'] = JSON.stringify(data);
+        } catch {}
+      }
+      return saveRes;
+    }
+  } catch (e) {
+    console.error('Errore salvataggio edizione attiva:', e);
+  }
+
+  // Fallback legacy se non esiste ancora alcuna edizione
   const devDir = path.join(__dirname, '../src/data');
   const devPath = path.join(devDir, 'quiz_setup_config.json');
   const prodPath = path.join(app.getPath('userData'), 'quiz_setup_config.json');
@@ -279,6 +387,15 @@ ipcMain.handle('write-setup-file', async (event, data) => {
 
 ipcMain.handle('save-asset-file', async (_event, { fileName, base64, sourcePath, category }) => {
   try {
+    const mgr = getEditionsManager();
+    const edRes = await mgr.saveAssetToActiveEdition({ fileName, base64, sourcePath, category });
+    if (edRes.locked || edRes.success) {
+      return edRes;
+    }
+    if (!edRes.noActiveEdition) {
+      return edRes;
+    }
+
     const publicDir = path.join(__dirname, '../public');
     if (!fs.existsSync(publicDir)) {
       return { success: false, error: 'Cartella public non disponibile (build pacchettizzata)' };
@@ -512,6 +629,20 @@ let latestLaunchpadState = { playingPadIds: [], masterVolume: 0.9 };
 let latestLaunchpadPads = null;
 
 function loadSetupConfigFromDisk() {
+  try {
+    const mgr = getEditionsManager();
+    const active = mgr.getActiveEdition();
+    if (active?.config) {
+      latestSetupConfig = active.config;
+      if (!latestLocalStorage['imperio_quiz_setup_config_v1']) {
+        latestLocalStorage['imperio_quiz_setup_config_v1'] = JSON.stringify(active.config);
+      }
+      return active.config;
+    }
+  } catch (e) {
+    console.error('Errore lettura edizione attiva per broadcast:', e);
+  }
+
   const devPath = path.join(__dirname, '../src/data/quiz_setup_config.json');
   const prodPath = path.join(app.getPath('userData'), 'quiz_setup_config.json');
   for (const candidate of [devPath, prodPath]) {
@@ -618,13 +749,30 @@ function startLocalServer() {
   loadSetupConfigFromDisk();
   const expressApp = express();
   
-  // Abilita CORS per compatibilità con Safari / iPad / OBS Browser Source
+  // Abilita CORS per compatibilità con Safari / iPad / OBS Browser Source / Electron Media
   expressApp.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Content-Type');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, Range');
+    res.header('Cross-Origin-Resource-Policy', 'cross-origin');
     next();
   });
+
+  // Serve i file multimediali isolati delle Edizioni (IMPERIO/Edizioni/<id>/media/...)
+  // con supporto HTTP Range nativo per streaming fluido di video e audio
+  const mgrForStatic = getEditionsManager();
+  expressApp.use(
+    '/editions',
+    express.static(mgrForStatic.editionsRootDir, {
+      fallthrough: true,
+      acceptRanges: true,
+      setHeaders: (res) => {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('Cache-Control', 'no-cache');
+      },
+    })
+  );
 
   // Endpoint bootstrap JSON per OBS Browser Source / Broadcast HUD
   expressApp.get('/api/broadcast-bootstrap', (_req, res) => {
@@ -882,23 +1030,34 @@ function startLocalServer() {
     });
   });
 
-  function tryListen() {
-    localServer.listen(activePort, '0.0.0.0', () => {
-      console.log(`Server locale dell'iPad avviato su http://${getLocalIpAddress()}:${activePort}`);
-    });
-  }
-
-  localServer.on('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
-      console.log(`Porta ${activePort} già in uso, provo la porta successiva ${activePort + 1}...`);
-      activePort++;
-      tryListen();
-    } else {
-      console.error("Errore del server locale:", err);
+  return new Promise((resolveServer) => {
+    let settled = false;
+    function tryListen() {
+      localServer.listen(activePort, '0.0.0.0', () => {
+        console.log(`Server locale dell'iPad avviato su http://${getLocalIpAddress()}:${activePort}`);
+        if (!settled) {
+          settled = true;
+          resolveServer(activePort);
+        }
+      });
     }
-  });
 
-  tryListen();
+    localServer.on('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        console.log(`Porta ${activePort} già in uso, provo la porta successiva ${activePort + 1}...`);
+        activePort++;
+        tryListen();
+      } else {
+        console.error("Errore del server locale:", err);
+        if (!settled) {
+          settled = true;
+          resolveServer(activePort);
+        }
+      }
+    });
+
+    tryListen();
+  });
 }
 
 function broadcastConnectionStatus() {
@@ -1236,7 +1395,147 @@ ipcMain.handle('esp32-sblocca', async (_event, ip) => {
   });
 });
 
-app.whenReady().then(() => {
+// ─── IPC Handlers: Gestione Edizioni / Preset ────────────────────────────────
+ipcMain.handle('editions:list', async () => {
+  try {
+    return { success: true, ...getEditionsManager().listEditions() };
+  } catch (err) {
+    return { success: false, error: err.message, rootDir: resolveEditionsRootDir(), activeEditionId: null, editions: [] };
+  }
+});
+
+ipcMain.handle('editions:get-active', async () => {
+  try {
+    return { success: true, ...getEditionsManager().getActiveEdition() };
+  } catch (err) {
+    return { success: false, error: err.message, edition: null, config: null };
+  }
+});
+
+ipcMain.handle('editions:activate', async (_event, editionId) => {
+  try {
+    const res = getEditionsManager().activateEdition(editionId);
+    if (res.success && res.config) {
+      broadcastSetupToAllClients(res.config);
+    }
+    return res;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('editions:create', async (_event, payload) => {
+  try {
+    const res = getEditionsManager().createEdition(payload || {});
+    if (res.success && res.config && payload?.activate !== false) {
+      broadcastSetupToAllClients(res.config);
+    }
+    return res;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('editions:duplicate', async (_event, payload) => {
+  try {
+    const { sourceId, ...rest } = payload || {};
+    const res = getEditionsManager().duplicateEdition(sourceId, rest);
+    if (res.success && res.config && rest.activate !== false) {
+      broadcastSetupToAllClients(res.config);
+    }
+    return res;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('editions:update-meta', async (_event, { editionId, updates }) => {
+  try {
+    return getEditionsManager().updateEditionMeta(editionId, updates);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('editions:delete', async (_event, editionId) => {
+  try {
+    const res = getEditionsManager().deleteEdition(editionId);
+    if (res.success && res.switchedConfig) {
+      broadcastSetupToAllClients(res.switchedConfig);
+    }
+    return res;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('editions:prune-media', async (_event, editionId) => {
+  try {
+    return getEditionsManager().pruneEditionMedia(editionId);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('editions:export-package', async (_event, editionId) => {
+  try {
+    const mgr = getEditionsManager();
+    const { editions } = mgr.listEditions();
+    const found = editions.find((e) => e.id === editionId);
+    const defaultName = `${(found?.name || editionId || 'Edizione').replace(/[\\/:*?"<>|]+/g, ' ').trim()}.imperio`;
+    const parentWin = presenterWindow && !presenterWindow.isDestroyed() ? presenterWindow : undefined;
+    const { canceled, filePath } = await dialog.showSaveDialog(parentWin, {
+      title: 'Esporta Pacchetto Edizione IMPERIO',
+      defaultPath: defaultName,
+      filters: [{ name: 'Pacchetto Edizione IMPERIO', extensions: ['imperio', 'zip'] }],
+    });
+    if (canceled || !filePath) {
+      return { success: false, canceled: true };
+    }
+    return await mgr.exportEditionPackage(editionId, filePath);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('editions:import-package', async () => {
+  try {
+    const parentWin = presenterWindow && !presenterWindow.isDestroyed() ? presenterWindow : undefined;
+    const { canceled, filePaths } = await dialog.showOpenDialog(parentWin, {
+      title: 'Importa Pacchetto Edizione IMPERIO',
+      filters: [
+        { name: 'Pacchetto Edizione IMPERIO', extensions: ['imperio', 'zip'] },
+        { name: 'Tutti i file', extensions: ['*'] },
+      ],
+      properties: ['openFile'],
+    });
+    if (canceled || !filePaths || filePaths.length === 0) {
+      return { success: false, canceled: true };
+    }
+    return await getEditionsManager().importEditionPackage(filePaths[0]);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('editions:open-folder', async (_event, editionId) => {
+  try {
+    const mgr = getEditionsManager();
+    const target = editionId ? mgr.getEditionDir(editionId) : mgr.editionsRootDir;
+    const errMsg = await shell.openPath(target);
+    return errMsg ? { success: false, error: errMsg } : { success: true, path: target };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+app.whenReady().then(async () => {
+  // Migra automaticamente IMPERIO VIII come primo preset archiviato se Edizioni/ è vuoto
+  try {
+    getEditionsManager().migrateLegacyIfNeeded();
+  } catch (err) {
+    console.error('[Editions] Errore migrazione iniziale:', err);
+  }
   // Configura i permessi per la Web Serial API sulla sessione di default
   session.defaultSession.on('select-serial-port', (event, portList, webContents, callback) => {
     event.preventDefault();
@@ -1288,7 +1587,7 @@ app.whenReady().then(() => {
   });
   obsController.start();
 
-  startLocalServer();
+  await startLocalServer();
   createWindows();
 
   app.on('activate', () => {

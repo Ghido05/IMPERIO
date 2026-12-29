@@ -24,8 +24,15 @@ const CruciverbaBoard: React.FC<{ interactive?: boolean; revealAll?: boolean }> 
   if (!gameData) return <div className="text-white flex items-center justify-center w-full h-full">In attesa di dati...</div>;
 
   const slideId = gameData.slideId ?? 'sandbox';
+  const livelli: Array<{ tema?: string; sfondo?: string; parole?: string[]; definizioni?: string[] }> = Array.isArray(gameData.livelli)
+    ? gameData.livelli
+    : [];
+  const forcedStartLevel =
+    typeof gameData.startLevelIndex === 'number' && gameData.startLevelIndex >= 0
+      ? Math.min(gameData.startLevelIndex, Math.max(0, livelli.length - 1))
+      : 0;
 
-  const [levelIdx, setLevelIdx] = useSyncedState(`playstate_${slideId}_level`, 0);
+  const [levelIdx, setLevelIdx] = useSyncedState(`playstate_${slideId}_level`, forcedStartLevel);
   const [grid, setGrid] = useState<Map<string, GridCell>>(new Map());
   const [wordsInfo, setWordsInfo] = useState<WordInfo[]>([]);
   const [currentWordIdx, setCurrentWordIdx] = useSyncedState(`playstate_${slideId}_word`, 0);
@@ -131,9 +138,12 @@ const CruciverbaBoard: React.FC<{ interactive?: boolean; revealAll?: boolean }> 
   };
 
   useEffect(() => {
-    if (levelIdx >= gameData.livelli.length) return;
-    const level = gameData.livelli[levelIdx];
-    const { newGrid, newWordsInfo } = generateGrid(level.parole.map((w: string) => w.toUpperCase()));
+    if (levelIdx >= livelli.length) return;
+    const level = livelli[levelIdx];
+    const validWords = (Array.isArray(level?.parole) ? level.parole : [])
+      .map((w: any) => (typeof w === 'string' ? w : w?.parola || '').trim().toUpperCase())
+      .filter((w: string) => w.length > 0);
+    const { newGrid, newWordsInfo } = generateGrid(validWords);
     
     // Apply synced coordinates
     for (const key of revealedCoords) {
@@ -144,19 +154,16 @@ const CruciverbaBoard: React.FC<{ interactive?: boolean; revealAll?: boolean }> 
     
     setGrid(newGrid);
     setWordsInfo(newWordsInfo);
-  }, [levelIdx, revealedCoords]);
+  }, [levelIdx, revealedCoords, gameData]);
 
   // Reset coordinates when level changes
   useEffect(() => {
-    if (levelIdx >= gameData.livelli.length) return;
-    // Don't clear if coordinates already contain elements for this level (e.g. on load)
-    // To keep it simple, we just initialize it if empty
-  }, [levelIdx]);
+    if (levelIdx >= livelli.length) return;
+  }, [levelIdx, livelli.length]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    if (levelIdx >= gameData.livelli.length) return;
-    const level = gameData.livelli[levelIdx];
-    const maxWords = level.parole.length;
+    if (levelIdx >= livelli.length) return;
+    const maxWords = wordsInfo.length;
 
     if (e.key === 'Enter' || e.key.toUpperCase() === 'S') {
       if (currentWordIdx < maxWords) {
@@ -174,15 +181,16 @@ const CruciverbaBoard: React.FC<{ interactive?: boolean; revealAll?: boolean }> 
         setGrid(newGrid);
         setRevealedCoords(newCoords);
         setCurrentWordIdx(prev => prev + 1);
-      } else {
+      } else if (levelIdx + 1 < livelli.length) {
         // Prossimo livello
         setRevealedCoords([]);
+        setCurrentWordIdx(0);
         setLevelIdx(prev => prev + 1);
       }
       return;
     }
 
-    if (/^[A-Z]$/i.test(e.key) && currentWordIdx < maxWords) {
+    if (/^[A-Z]$/i.test(e.key) && currentWordIdx < maxWords && wordsInfo[currentWordIdx]) {
       const letter = e.key.toUpperCase();
       const targetWord = wordsInfo[currentWordIdx].word;
       if (targetWord.includes(letter)) {
@@ -204,7 +212,7 @@ const CruciverbaBoard: React.FC<{ interactive?: boolean; revealAll?: boolean }> 
         setTimeout(() => setErrorFlash(false), 500);
       }
     }
-  }, [grid, currentWordIdx, levelIdx, wordsInfo, revealedCoords]);
+  }, [grid, currentWordIdx, levelIdx, livelli.length, wordsInfo, revealedCoords]);
 
   useEffect(() => {
     if (!interactive) return;
@@ -212,11 +220,24 @@ const CruciverbaBoard: React.FC<{ interactive?: boolean; revealAll?: boolean }> 
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown, interactive]);
 
-  if (levelIdx >= gameData.livelli.length) {
+  if (livelli.length === 0) {
+    return (
+      <div className="w-full min-h-screen bg-neutral-950 flex flex-col items-center justify-center text-white/60 gap-3">
+        <span className="text-4xl">🧩</span>
+        <p className="text-2xl font-bold">Nessun livello Cruciverba configurato</p>
+      </div>
+    );
+  }
+
+  if (levelIdx >= livelli.length) {
     return <div className="w-full h-screen bg-black flex items-center justify-center text-white text-5xl">FINE GIOCO</div>;
   }
 
-  const level = gameData.livelli[levelIdx];
+  const level = livelli[levelIdx];
+  const currentDefinition =
+    Array.isArray(level?.definizioni) && currentWordIdx < level.definizioni.length
+      ? (level.definizioni[currentWordIdx] || '').trim()
+      : '';
 
   // Calcola bounding box per centrare la griglia
   let minR = Infinity, maxR = -Infinity, minC = Infinity, maxC = -Infinity;
@@ -291,6 +312,17 @@ const CruciverbaBoard: React.FC<{ interactive?: boolean; revealAll?: boolean }> 
             );
           })}
         </div>
+      </div>
+
+      <div className="relative z-10 w-full flex flex-col items-center pb-8 px-12">
+        {currentDefinition && (
+          <div className="mb-3 px-8 py-4 rounded-2xl bg-black/75 border-2 border-orange-400/60 max-w-4xl text-center shadow-2xl">
+            <span className="text-xs font-black uppercase tracking-widest text-orange-400 block mb-1">
+              Definizione Parola #{currentWordIdx + 1}
+            </span>
+            <p className="text-2xl font-bold text-white">{currentDefinition}</p>
+          </div>
+        )}
       </div>
 
       <div className="absolute bottom-4 right-4 text-gray-400 text-sm text-right z-10 bg-black/50 p-2 rounded">

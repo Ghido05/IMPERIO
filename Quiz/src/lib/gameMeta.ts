@@ -18,6 +18,7 @@ export const GAME_OPTIONS: GameMeta[] = [
   { type: 'password_squadre', title: 'Password Squadre', shortTitle: 'Password', description: 'Password a squadre', color: 'bg-pink-600' },
   { type: 'password_prescelti', title: 'Password Prescelti', shortTitle: 'Prescelti', description: 'Password per i prescelti', color: 'bg-fuchsia-600' },
   { type: 'classifica_generale', title: 'Classifica Generale', shortTitle: 'Class. gen.', description: 'Tabellone finale', color: 'bg-emerald-600' },
+  { type: 'custom_quiz', title: 'Quiz Personalizzato', shortTitle: 'Quiz Custom', description: 'Scelta multipla o domanda aperta con indizi e media', color: 'bg-amber-600' },
 ];
 
 export const FIELD_LABELS: Record<string, string> = {

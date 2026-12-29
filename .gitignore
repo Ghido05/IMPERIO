@@ -20,5 +20,8 @@ App-Builds/
 # Local Backups
 *VECCHIA*
 
+# Archived Quiz Editions (self-contained media bundles, outside Git)
+Edizioni/
+
 # Video Screen Recordings
 *.mov

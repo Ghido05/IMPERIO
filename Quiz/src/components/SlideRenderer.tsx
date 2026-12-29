@@ -22,6 +22,7 @@ import PresentazioneSquadreBoard from '../PresentazioneSquadreBoard';
 import ProvaPulsantieraBoard from '../ProvaPulsantieraBoard';
 import IntroduzioneNadiaBoard from '../IntroduzioneNadiaBoard';
 import TitoliDiCodaBoard from '../TitoliDiCodaBoard';
+import CustomQuizBoard from '../CustomQuizBoard';
 
 interface SlideRendererProps {
   type: SlideType;
@@ -57,6 +58,7 @@ export default function SlideRenderer({ type, interactive = true, revealAll = fa
       {type === 'prova_pulsantiera' && <ProvaPulsantieraBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
       {type === 'introduzione_nadia' && <IntroduzioneNadiaBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
       {type === 'titoli_coda' && <TitoliDiCodaBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
+      {type === 'custom_quiz' && <CustomQuizBoard interactive={interactive} revealAll={revealAll} isPresenter={isPresenter} />}
     </>
   );
 }

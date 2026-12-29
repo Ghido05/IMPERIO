@@ -180,12 +180,16 @@ function buildSlidesFromSetup(setup: QuizSetupState): Slide[] {
     const defaultSfondo = defaultSfondi[num - 1] || '/Icone/sfondi/3_1_superereoi.png';
     const defaultMusicaIntro = defaultMusica[num - 1] || '';
 
-    const effectiveSfondo = (!q.sfondo || q.sfondo.toLowerCase().includes('password'))
-      ? (setup.gioco3.sfondoGenerale && !setup.gioco3.sfondoGenerale.toLowerCase().includes('password') ? setup.gioco3.sfondoGenerale : defaultSfondo)
-      : q.sfondo;
-    const effectiveMusicaIntro = (q.musicaIntro !== undefined && q.musicaIntro !== null && q.musicaIntro !== '')
-      ? q.musicaIntro
-      : defaultMusicaIntro;
+    const effectiveSfondo =
+      q.sfondo === undefined
+        ? (setup.gioco3.sfondoGenerale || defaultSfondo)
+        : q.sfondo.toLowerCase().includes('password')
+          ? (setup.gioco3.sfondoGenerale && !setup.gioco3.sfondoGenerale.toLowerCase().includes('password') ? setup.gioco3.sfondoGenerale : defaultSfondo)
+          : (q.sfondo || setup.gioco3.sfondoGenerale || '');
+    const effectiveMusicaIntro =
+      q.musicaIntro !== undefined && q.musicaIntro !== null
+        ? q.musicaIntro
+        : defaultMusicaIntro;
 
     return {
       sfondo: effectiveSfondo,

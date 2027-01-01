@@ -32,6 +32,7 @@ export const defaultGameDataMap: Record<Exclude<SlideType, 'empty'>, unknown> = 
   introduzione_nadia: {},
   titoli_coda: {},
   custom_quiz: {},
+  battaglia_navale: {},
 };
 
 export function cloneDefaultData(type: SlideType): unknown {

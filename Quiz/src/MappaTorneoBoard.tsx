@@ -189,6 +189,13 @@ const MODULE_ZONE_DEFAULTS: Record<
     accentColor: '#f97316',
     bgGradient: 'from-orange-500 to-rose-600',
   },
+  battaglia_navale: {
+    subtitle: 'Domande Liste & Caccia al Sottomarino',
+    description: 'Indovina le risposte nella lista stile cristalli per ottenere 2, 3 o 5 colpi sul tabellone 10×10: cerca il sottomarino (+7.000 pt), le isole del tesoro ed evita gli scogli!',
+    badgeEmoji: '⚓',
+    accentColor: '#0ea5e9',
+    bgGradient: 'from-sky-500 to-blue-700',
+  },
 };
 
 function buildCurveBetweenZones(from: ZoneInfo, to: ZoneInfo): BezierCurve {
@@ -1575,7 +1582,7 @@ export default function MappaTorneoBoard({ interactive = true, revealAll = false
                 </button>
               )}
             </div>
-          ) : (targetModule === 'cruciverba' || targetModule === 'custom_quiz') && (!hasVideo || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
+          ) : (targetModule === 'cruciverba' || targetModule === 'custom_quiz' || targetModule === 'battaglia_navale') && (!hasVideo || rawVideoUrl.endsWith('.m4a') || rawVideoUrl.endsWith('.wav') || rawVideoUrl.endsWith('.mp3')) ? (
             <div className="relative w-full h-full flex items-center justify-center overflow-hidden bg-[#0b0e14]">
               {data?.sfondoSpiegazione && (
                 <img

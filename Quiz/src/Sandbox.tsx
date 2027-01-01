@@ -6,6 +6,7 @@ import MusicBoard from './Il mio nome è nessuno_musicale_Board';
 import ClassificaBoard from './Gioco classifica_Board';
 import ClassificaMusicaleBoard from './Gioco classifica musicale_Board';
 import CruciverbaBoard from './Gioco cruciverba_Board';
+import BattagliaNavaleBoard from './Gioco battaglia_navale_Board';
 import GiocoFraseTempoBoard from './Gioco frasetempo_Board';
 import PasswordSquadreBoard from './Gioco password_squadre_Board';
 import PasswordPresceltiBoard from './Gioco password_prescelti_Board';
@@ -32,6 +33,7 @@ const defaultGameDataMap: Record<string, any> = {
   classifica: defaultClassificaData,
   classifica_musicale: defaultClassificaMusicaleData,
   cruciverba: defaultCruciverbaData,
+  battaglia_navale: {},
   gioco_frase_tempo: defaultFraseTempoData,
   password_squadre: defaultPasswordData,
   password_prescelti: defaultPasswordData,
@@ -46,13 +48,14 @@ const defaultGameDataMap: Record<string, any> = {
 };
 
 function App() {
-  const [game, setGame] = useState<'img' | 'music' | 'classifica' | 'classifica_musicale' | 'cruciverba' | 'gioco_frase_tempo' | 'password_squadre' | 'password_prescelti' | 'classifica_generale' | 'finale_squadre' | 'spiegazione_fasi' | 'spiegazione_box1' | 'spiegazione_box2' | 'spiegazione_box3' | 'spiegazione_box4' | 'spiegazione_box5'>(() => {
+  const [game, setGame] = useState<'img' | 'music' | 'classifica' | 'classifica_musicale' | 'cruciverba' | 'battaglia_navale' | 'gioco_frase_tempo' | 'password_squadre' | 'password_prescelti' | 'classifica_generale' | 'finale_squadre' | 'spiegazione_fasi' | 'spiegazione_box1' | 'spiegazione_box2' | 'spiegazione_box3' | 'spiegazione_box4' | 'spiegazione_box5'>(() => {
     const params = new URLSearchParams(window.location.search);
     const gameParam = params.get('game');
     if (gameParam === 'musica') return 'music';
     if (gameParam === 'classifica') return 'classifica';
     if (gameParam === 'classifica_musicale') return 'classifica_musicale';
     if (gameParam === 'cruciverba') return 'cruciverba';
+    if (gameParam === 'battaglia_navale') return 'battaglia_navale';
     if (gameParam === 'gioco_frase_tempo') return 'gioco_frase_tempo';
     if (gameParam === 'password_squadre') return 'password_squadre';
     if (gameParam === 'password_prescelti') return 'password_prescelti';
@@ -79,6 +82,7 @@ function App() {
         'classifica': 'classifica',
         'classifica_musicale': 'classifica_musicale',
         'cruciverba': 'cruciverba',
+        'battaglia_navale': 'battaglia_navale',
         'gioco_frase_tempo': 'gioco_frase_tempo',
         'password_squadre': 'password_squadre',
         'password_prescelti': 'password_prescelti',
@@ -102,6 +106,7 @@ function App() {
         {game === 'classifica' && <ClassificaBoard isPresenter={!isProjecting} />}
         {game === 'classifica_musicale' && <ClassificaMusicaleBoard isPresenter={!isProjecting} />}
         {game === 'cruciverba' && <CruciverbaBoard />}
+        {game === 'battaglia_navale' && <BattagliaNavaleBoard isPresenter={!isProjecting} />}
         {game === 'gioco_frase_tempo' && <GiocoFraseTempoBoard />}
         {game === 'password_squadre' && <PasswordSquadreBoard />}
         {game === 'password_prescelti' && <PasswordPresceltiBoard />}
@@ -147,6 +152,12 @@ function App() {
             className={`px-3 py-1 rounded text-xs font-bold ${game === 'cruciverba' ? 'bg-red-600 text-white' : 'bg-gray-800 text-gray-400'}`}
           >
             CRUCIVERBA
+          </button>
+          <button 
+            onClick={() => changeGame('battaglia_navale')}
+            className={`px-3 py-1 rounded text-xs font-bold ${game === 'battaglia_navale' ? 'bg-sky-500 text-white' : 'bg-gray-800 text-gray-400'}`}
+          >
+            BATTAGLIA NAVALE
           </button>
           <button 
             onClick={() => changeGame('gioco_frase_tempo')}

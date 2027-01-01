@@ -44,7 +44,8 @@ export type SlideType =
   | 'prova_pulsantiera'
   | 'introduzione_nadia'
   | 'titoli_coda'
-  | 'custom_quiz';
+  | 'custom_quiz'
+  | 'battaglia_navale';
 
 export interface Slide {
   id: string;

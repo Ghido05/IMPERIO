@@ -666,6 +666,7 @@ export function buildScaletta(
     finale_squadre: 'border-sky-500/40 bg-sky-950/15',
     cruciverba: 'border-teal-500/40 bg-teal-950/15',
     custom_quiz: 'border-amber-500/40 bg-amber-950/15',
+    battaglia_navale: 'border-sky-500/40 bg-sky-950/15',
   };
 
   resolvedSlots.forEach((slot, slotIdx) => {
@@ -1058,6 +1059,55 @@ export function buildScaletta(
         title: `BOX ${boxNum} — ${slotTitle}`,
         subtitle: `${phaseTitleFor(phase)} • ${count} ${count === 1 ? 'domanda' : 'domande'}`,
         accentClass: accentForModule.custom_quiz,
+        badgeText: phaseBadgeFor(phase),
+        startSec: boxStart,
+        endSec: cursorSec,
+        durationSec: cursorSec - boxStart,
+        items,
+      });
+    } else if (slot.moduleType === 'battaglia_navale') {
+      const spieg = resolveExplanationTiming(
+        slotData.videoSpiegazione,
+        slotData.audioSpiegazione,
+        25,
+        45
+      );
+      pushItem(items, {
+        id: `box${boxNum}_spiegazione`,
+        boxNum,
+        icon: '🗺️',
+        title: `Mappa & Spiegazione Box ${boxNum}`,
+        subtitle: slotTitle,
+        durationSec: spieg.durationSec,
+        sourceKind: spieg.sourceKind,
+        sourceLabel: spieg.sourceLabel,
+      });
+
+      const manches = Array.isArray(slotData.manches) ? slotData.manches : [];
+      const count = Math.max(1, manches.length);
+      for (let i = 0; i < count; i++) {
+        const m = manches[i];
+        const qText = (m?.domanda || `Manche ${i + 1}`).trim();
+        pushItem(items, {
+          id: `box${boxNum}_q${i + 1}`,
+          boxNum,
+          icon: '⚓',
+          title: `Battaglia Navale — Manche ${i + 1}`,
+          subtitle: qText.slice(0, 64) + (qText.length > 64 ? '…' : ''),
+          durationSec: 480,
+          sourceKind: 'estimate',
+          sourceLabel: 'Stima manche (8:00)',
+        });
+        appendNadiaForSlot(items, boxNum, i + 1);
+      }
+      appendRemainingNadiaForBox(items, boxNum);
+
+      sections.push({
+        id: `section_box${boxNum}`,
+        boxNum,
+        title: `BOX ${boxNum} — ${slotTitle}`,
+        subtitle: `${phaseTitleFor(phase)} • ${count} ${count === 1 ? 'manche' : 'manche'}`,
+        accentClass: accentForModule.battaglia_navale,
         badgeText: phaseBadgeFor(phase),
         startSec: boxStart,
         endSec: cursorSec,

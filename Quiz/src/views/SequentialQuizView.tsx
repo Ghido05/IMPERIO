@@ -43,6 +43,7 @@ import {
   resolveGameSlots,
   type CruciverbaSlotSetup,
   type CustomQuizSlotSetup,
+  type BattagliaNavaleSlotSetup,
 } from '../lib/gameRegistry';
 
 function syncLocalStorageKeyNow(key: string, value: unknown) {
@@ -210,6 +211,7 @@ export function getSlideForBoxQuestion(
       finale_squadre: '/Icone/sfondi/sfondo_box5_arena_acqua.jpg',
       cruciverba: '',
       custom_quiz: '',
+      battaglia_navale: '',
     };
     const defaultAudiosByModule: Record<string, string> = {
       nessuno: '/Audio/Spiegazioni/Spiegazione_box1.mp3',
@@ -219,6 +221,7 @@ export function getSlideForBoxQuestion(
       finale_squadre: '/Audio/Spiegazioni/Spiegazione_box5.mp3',
       cruciverba: '',
       custom_quiz: '',
+      battaglia_navale: '',
     };
     const rawSf = slotData.sfondoSpiegazione;
     const currentSfondo =
@@ -576,6 +579,36 @@ export function getSlideForBoxQuestion(
         notePresentatore: qItem?.notePresentatore || '',
         questionNumber: questionNum,
         totalQuestions: Math.max(1, domande.length),
+      },
+    };
+  }
+
+  if (slot.moduleType === 'battaglia_navale') {
+    const bnData = slotData as BattagliaNavaleSlotSetup;
+    const manches = Array.isArray(bnData?.manches) ? bnData.manches : [];
+    const mItem = manches[Math.max(0, Math.min(questionNum - 1, Math.max(0, manches.length - 1)))];
+    return {
+      id: `box${boxNum}_q${questionNum}`,
+      type: 'battaglia_navale',
+      data: {
+        slideId: `box${boxNum}_q${questionNum}`,
+        titoloGioco: slotTitle,
+        sottotitoloGioco: slot.sottotitolo || bnData.sottotitolo || '',
+        domanda: mItem?.domanda || '',
+        categoria: mItem?.categoria || '',
+        lista10: Array.isArray(mItem?.lista10) ? mItem.lista10 : ['', '', '', '', '', '', '', '', '', ''],
+        sfondo: mItem?.sfondo || bnData.sfondoGenerale || '',
+        notePresentatore: mItem?.notePresentatore || '',
+        rules: {
+          submarinePoints: bnData?.submarinePoints ?? 7000,
+          islandMinPoints: bnData?.islandMinPoints ?? 1000,
+          islandMaxPoints: bnData?.islandMaxPoints ?? 3000,
+          islandCount: bnData?.islandCount ?? 30,
+          rockPenalty: bnData?.rockPenalty ?? 1000,
+          rockCount: bnData?.rockCount ?? 20,
+        },
+        questionNumber: questionNum,
+        totalQuestions: Math.max(1, manches.length),
       },
     };
   }

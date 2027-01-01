@@ -884,6 +884,19 @@ function IpadContent() {
       };
     }
 
+    if (activeSlot && activeModule === 'battaglia_navale') {
+      const slotData = (activeSlot.data || {}) as any;
+      const mIdx = Math.max(0, activeQuestion - 1);
+      const note = slotData?.manches?.[mIdx]?.notePresentatore ?? '';
+      return {
+        box: activeBox,
+        question: activeQuestion,
+        label: `BOX ${activeBox} (${activeTitle}) — Manche ${activeQuestion}`,
+        note,
+        saveKey: { slotIndex: activeBox - 1, moduleType: 'battaglia_navale' as const, qNum: mIdx }
+      };
+    }
+
     // Fallback: da activeSlide data
     const dataNote = (activeSlide?.data as any)?.notePresentatore || '';
     return {
@@ -938,6 +951,10 @@ function IpadContent() {
     } else if (sk.moduleType === 'custom_quiz') {
       if (Array.isArray(d.domande) && d.domande[sk.qNum]) {
         d.domande[sk.qNum].notePresentatore = noteText;
+      }
+    } else if (sk.moduleType === 'battaglia_navale') {
+      if (Array.isArray(d.manches) && d.manches[sk.qNum]) {
+        d.manches[sk.qNum].notePresentatore = noteText;
       }
     }
 

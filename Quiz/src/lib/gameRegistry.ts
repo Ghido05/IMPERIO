@@ -16,7 +16,8 @@ export type GameModuleType =
   | 'frase_tempo'
   | 'finale_squadre'
   | 'cruciverba'
-  | 'custom_quiz';
+  | 'custom_quiz'
+  | 'battaglia_navale';
 
 export interface CruciverbaWordEntry {
   parola: string;
@@ -74,6 +75,33 @@ export interface CustomQuizSlotSetup {
   timerDefault: number;
   selectedQuestion?: number;
   domande: CustomQuizQuestionItem[];
+}
+
+export interface BattagliaNavaleMancheItem {
+  id: string;
+  domanda: string;
+  categoria?: string;
+  lista10: string[]; // posizioni 1..10 (1-5 Blu=2 colpi, 6-8 Verde=3 colpi, 9-10 Gialla=5 colpi)
+  sfondo?: string;
+  notePresentatore?: string;
+}
+
+export interface BattagliaNavaleSlotSetup {
+  titolo?: string;
+  sottotitolo?: string;
+  sfondoGenerale?: string;
+  videoSpiegazione?: string;
+  sfondoSpiegazione?: string;
+  audioSpiegazione?: string;
+  audioTransizione?: string;
+  submarinePoints: number;
+  islandMinPoints: number;
+  islandMaxPoints: number;
+  islandCount: number;
+  rockPenalty: number;
+  rockCount: number;
+  selectedManche?: number;
+  manches: BattagliaNavaleMancheItem[];
 }
 
 export interface GameSlot {
@@ -209,6 +237,17 @@ export function createEmptyCustomQuizQuestion(
   };
 }
 
+export function createEmptyBattagliaNavaleManche(): BattagliaNavaleMancheItem {
+  return {
+    id: `bn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    domanda: '',
+    categoria: '',
+    lista10: ['', '', '', '', '', '', '', '', '', ''],
+    sfondo: '',
+    notePresentatore: '',
+  };
+}
+
 export function createDefaultSlotData(
   moduleType: GameModuleType,
   opts?: {
@@ -335,6 +374,25 @@ export function createDefaultSlotData(
       livelli: [createEmptyCruciverbaLevel(1)],
     } satisfies CruciverbaSlotSetup;
   }
+  if (moduleType === 'battaglia_navale') {
+    return {
+      titolo: opts?.title || 'Battaglia Navale',
+      sottotitolo: opts?.subtitle || 'Domande Liste & Caccia al Sottomarino',
+      sfondoGenerale: '',
+      videoSpiegazione: '',
+      sfondoSpiegazione: '',
+      audioSpiegazione: '',
+      audioTransizione: shared ? DEFAULT_TRANSIZIONE : '',
+      submarinePoints: 7000,
+      islandMinPoints: 1000,
+      islandMaxPoints: 3000,
+      islandCount: 30,
+      rockPenalty: 1000,
+      rockCount: 20,
+      selectedManche: 0,
+      manches: [createEmptyBattagliaNavaleManche()],
+    } satisfies BattagliaNavaleSlotSetup;
+  }
   const mode = opts?.customMode || 'multiple_choice';
   const puntiDefault = opts?.puntiDefault ?? 1000;
   const timerDefault = opts?.timerDefault ?? 0;
@@ -441,6 +499,20 @@ export const GAME_MODULE_CATALOG: GameModuleCatalogItem[] = [
     badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
     defaultPhase: 2,
     createData: (title) => createDefaultSlotData('cruciverba', { title }),
+  },
+  {
+    id: 'battaglia_navale',
+    moduleType: 'battaglia_navale',
+    group: 'extra',
+    name: 'Battaglia Navale',
+    shortName: 'Battaglia Navale',
+    subtitle: 'Domande Liste & Griglia 10×10',
+    description: '10 opzioni stile Scalata dei Cristalli per guadagnare 2, 3 o 5 colpi sul tabellone 10×10: 1 sottomarino (+7.000), 30 isole, 20 scogli (-1.000 nascosti in un’isola) e 49 acqua.',
+    emoji: '⚓',
+    accentColor: '#0ea5e9',
+    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    defaultPhase: 2,
+    createData: (title) => createDefaultSlotData('battaglia_navale', { title }),
   },
   {
     id: 'custom_multiple_choice',
@@ -721,6 +793,10 @@ export function getSlotQuestionCount(slot: GameSlot): number {
       const livelli = Array.isArray(d.livelli) ? d.livelli : [];
       return Math.max(1, livelli.length);
     }
+    case 'battaglia_navale': {
+      const manches = Array.isArray(d.manches) ? d.manches : [];
+      return Math.max(1, manches.length);
+    }
     case 'custom_quiz': {
       const domande = Array.isArray(d.domande) ? d.domande : [];
       return Math.max(1, domande.length);
@@ -772,6 +848,10 @@ export function countSlotFilledQuestions(slot: GameSlot): number {
     case 'cruciverba':
       return (Array.isArray(d.livelli) ? d.livelli : []).filter(
         (lv: any) => Array.isArray(lv?.parole) && lv.parole.some((p: any) => Boolean((typeof p === 'string' ? p : p?.parola)?.trim()))
+      ).length;
+    case 'battaglia_navale':
+      return (Array.isArray(d.manches) ? d.manches : []).filter(
+        (m: any) => Boolean(m?.domanda?.trim()) || (Array.isArray(m?.lista10) && m.lista10.some((w: string) => Boolean(w?.trim())))
       ).length;
     case 'custom_quiz':
       return (Array.isArray(d.domande) ? d.domande : []).filter(

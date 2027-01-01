@@ -23,6 +23,7 @@ import EditionsManagerModal, { type CreateEditionFormPayload } from '../componen
 import GameSlotPickerModal from '../components/GameSlotPickerModal';
 import CruciverbaSlotEditor from '../components/CruciverbaSlotEditor';
 import CustomQuizSlotEditor from '../components/CustomQuizSlotEditor';
+import BattagliaNavaleSlotEditor from '../components/BattagliaNavaleSlotEditor';
 import { formatEditionBytes, type EditionMeta } from '../lib/editionTypes';
 import { buildBlankEditionConfig, buildTemplateEditionConfig } from '../lib/editionTemplates';
 import {
@@ -1676,7 +1677,9 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
             ? 'Frase'
             : slot.moduleType === 'cruciverba'
               ? 'Livello'
-              : 'Domanda';
+              : slot.moduleType === 'battaglia_navale'
+                ? 'Manche'
+                : 'Domanda';
       return (
         <optgroup
           key={`${keyPrefix}_${slot.id}`}
@@ -1861,6 +1864,7 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
       if (targetSlot?.moduleType === 'frase_tempo') return `BOX ${box} — Frase #${question}`;
       if (targetSlot?.moduleType === 'finale_squadre') return `BOX ${box} — ${targetSlot.titolo || 'Finale a Squadre'}`;
       if (targetSlot?.moduleType === 'cruciverba') return `BOX ${box} — Cruciverba #${question}`;
+      if (targetSlot?.moduleType === 'battaglia_navale') return `BOX ${box} — Battaglia Navale #${question}`;
       return `BOX ${box} — Domanda #${question}`;
     };
 
@@ -2163,6 +2167,33 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
                   })
                   .join('')}
                 ${lv.notePresentatore ? `<tr><th>Note Presentatore</th><td>${escapeHtml(lv.notePresentatore)}</td></tr>` : ''}
+              </table>
+            </div>`;
+            sectionsHtml += renderNadiaForSlot(boxNum, i + 1);
+          });
+        }
+        sectionsHtml += renderRemainingNadiaForBox(boxNum);
+        sectionsHtml += `</section>`;
+      } else if (slot.moduleType === 'battaglia_navale') {
+        const manches = Array.isArray(slotData.manches) ? slotData.manches : [];
+        sectionsHtml += `<section class="game-section">
+          <h2>⚓ BOX ${boxNum} — ${escapeHtml(slotTitle)}</h2>`;
+        if (manches.length === 0) {
+          sectionsHtml += `<p class="empty">Nessuna manche di Battaglia Navale configurata.</p>`;
+        } else {
+          manches.forEach((m: any, i: number) => {
+            const lista = Array.isArray(m.lista10) ? m.lista10 : [];
+            sectionsHtml += `<div class="slide-block">
+              <div class="slide-num">Manche ${i + 1}${m.categoria ? ` — ${escapeHtml(m.categoria)}` : ''}</div>
+              <table>
+                <tr><th>Domanda Lista</th><td><strong>${escapeHtml(m.domanda) || '—'}</strong></td></tr>
+                ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+                  .map((pos) => {
+                    const shots = pos >= 9 ? 5 : pos >= 6 ? 3 : 2;
+                    return `<tr><th>#${pos} (${shots} colpi)</th><td>${escapeHtml(lista[pos - 1]) || '—'}</td></tr>`;
+                  })
+                  .join('')}
+                ${m.notePresentatore ? `<tr><th>Note Presentatore</th><td>${escapeHtml(m.notePresentatore)}</td></tr>` : ''}
               </table>
             </div>`;
             sectionsHtml += renderNadiaForSlot(boxNum, i + 1);
@@ -6009,6 +6040,14 @@ export default function QuizSetupView({ onStartQuiz }: QuizSetupViewProps) {
 
                         {slot.moduleType === 'custom_quiz' && (
                           <CustomQuizSlotEditor
+                            data={slot.data}
+                            onChange={(nextData) => updateSlotData(slot.id, nextData)}
+                            onFileUpload={handleFileUpload}
+                          />
+                        )}
+
+                        {slot.moduleType === 'battaglia_navale' && (
+                          <BattagliaNavaleSlotEditor
                             data={slot.data}
                             onChange={(nextData) => updateSlotData(slot.id, nextData)}
                             onFileUpload={handleFileUpload}

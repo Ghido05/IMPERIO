@@ -572,6 +572,52 @@ export function buildCheckPdfHtml(state: QuizSetupState, missingFiles: Set<strin
         </section>`;
       }
 
+      if (slot.moduleType === 'battaglia_navale') {
+        const manches = Array.isArray(slotData.manches) ? slotData.manches : [];
+        const rows = manches
+          .map((m: any, idx: number) => {
+            const hasMissing = isMissing(m?.sfondo, missingFiles);
+            const filledItems = Array.isArray(m?.lista10)
+              ? m.lista10.filter((w: string) => Boolean(w?.trim())).length
+              : 0;
+            const complete = Boolean(m?.domanda?.trim()) && filledItems >= 10;
+            const status: AssetStatus = hasMissing ? 'missing' : complete ? 'ok' : 'empty';
+            return `<tr>
+              <td class="col-check"><span class="box"></span></td>
+              <td class="col-num">${idx + 1}</td>
+              <td class="col-type">Manche</td>
+              <td class="col-main">
+                <strong>${escapeHtml(m?.domanda) || '— (domanda vuota)'}</strong>
+                <div class="row-sub">Risposte compilate: ${filledItems}/10 • Griglia: 1 sottomarino, ${slotData.islandCount ?? 30} isole, ${slotData.rockCount ?? 20} scogli</div>
+              </td>
+              <td class="col-status">${statusBadge(status, status === 'empty' ? 'INCOMPLETA' : undefined)}</td>
+              <td class="col-note"></td>
+            </tr>`;
+          })
+          .join('');
+        return `<section>
+          <h2>${sectionNum}. BOX ${boxNum} — ${escapeHtml(slotTitle)} (${manches.length} manche)</h2>
+          ${renderGeneralMediaSection(`Risorse generali Box ${boxNum}`, commonMedia, missingFiles)}
+          ${
+            manches.length > 0
+              ? `<table class="check-table compact">
+                  <thead>
+                    <tr>
+                      <th class="col-check">OK</th>
+                      <th class="col-num">#</th>
+                      <th class="col-type">Tipo</th>
+                      <th class="col-main">Domanda Lista</th>
+                      <th class="col-status">Stato</th>
+                      <th class="col-note">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rows}</tbody>
+                </table>`
+              : `<div class="empty-sub">Nessuna manche configurata in Box ${boxNum}.</div>`
+          }
+        </section>`;
+      }
+
       // custom_quiz
       const domande = Array.isArray(slotData.domande) ? slotData.domande : [];
       const rows = domande
